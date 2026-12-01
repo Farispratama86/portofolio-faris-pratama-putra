@@ -1,9 +1,26 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Printer, X } from 'lucide-react';
-import { EXPERIENCES as FALLBACK_EXPERIENCES, PROFILE as DEFAULT_PROFILE, PROJECTS as FALLBACK_PROJECTS } from '../data/portfolioData';
+import {
+  DEFAULT_SKILLS,
+  EXPERIENCES as FALLBACK_EXPERIENCES,
+  PROFILE as DEFAULT_PROFILE,
+  PROJECTS as FALLBACK_PROJECTS,
+} from '../data/portfolioData';
 import { useLanguage } from '../context/LanguageContext';
 
-export default function CvModal({ open, onClose, profile, experiences, projects }) {
+function formatWaDisplay(raw = '') {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  if (/[+\-\s]/.test(str)) return str;
+  const digits = str.replace(/\D/g, '').replace(/^0/, '62');
+  if (digits.startsWith('62') && digits.length >= 11) {
+    const rest = digits.slice(2);
+    return `+62 ${rest.slice(0, 3)}-${rest.slice(3, 7)}-${rest.slice(7)}`;
+  }
+  return str;
+}
+
+export default function CvModal({ open, onClose, profile, experiences, projects, skills }) {
   const { t, tr } = useLanguage();
 
   useEffect(() => {
@@ -15,43 +32,107 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   const activeProfile = profile || DEFAULT_PROFILE;
   const activeExperiences = experiences && experiences.length ? experiences : FALLBACK_EXPERIENCES;
   const activeProjects = projects && projects.length ? projects : FALLBACK_PROJECTS;
+  const activeSkills = skills && skills.length ? skills : DEFAULT_SKILLS;
 
-  const instagramObj = (activeProfile.socials || []).find((s) => s.id === 'instagram' && s.url);
-  const instagramHandle = instagramObj
-    ? '@' + instagramObj.url.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')
-    : '@fpratamaputra';
+  // Kelompokkan TECHNICAL SKILLS secara otomatis dari data skills terbaru (Hard Skills per grup + Soft Skills + Bahasa)
+  const { skillRows, focusAreas } = useMemo(() => {
+    const hardMap = new Map();
+    const softNames = [];
 
-  const skillRows = [
-    {
-      label: 'Web UI/UX & Machine Learning',
-      value: 'Web UI/UX Development, React, Tailwind CSS, XGBoost, scikit-learn, Streamlit, CRISP-DM, UAT Testing',
-    },
-    {
-      label: 'Hardware & Networking',
-      value: t('cvModal.hwSkillValue'),
-    },
-    {
-      label: 'Languages',
-      value: 'HTML5, CSS3, JavaScript, Python, PHP, Java, C++',
-    },
-    {
-      label: 'Database & Tools',
-      value: 'MySQL (TiDB Cloud / Aiven), SQLite, Vercel, Netlify, Cloudinary, Git, GitHub, VS Code, OS Deployment (Windows/Linux)',
-    },
-    {
-      label: 'IoT & Embedded',
-      value: 'Arduino IDE, ESP32 / ESP8266, Sensor Integration (MQ-2, HC-SR04, Soil Moisture), Blynk API, Telegram Bot API',
-    },
-    {
+    activeSkills.forEach((s) => {
+      const name = String(s.name || '').trim();
+      if (!name) return;
+      if (s.category === 'soft') {
+        softNames.push(tr(name));
+        return;
+      }
+      const rawGroup = String(s.groupName || 'Umum').trim().replace(/\s+/g, ' ') || 'Umum';
+      const normKey = rawGroup.toLowerCase();
+      if (!hardMap.has(normKey)) {
+        hardMap.set(normKey, { label: rawGroup, items: [] });
+      }
+      hardMap.get(normKey).items.push(tr(name));
+    });
+
+    const rows = Array.from(hardMap.values()).map((grp) => ({
+      label: tr(grp.label),
+      value: grp.items.join(', '),
+    }));
+
+    if (softNames.length > 0) {
+      rows.push({
+        label: 'Soft Skills',
+        value: softNames.join(', '),
+      });
+    }
+
+    rows.push({
       label: t('cvModal.langSkillLabel'),
       value: t('cvModal.langSkillValue'),
-    },
-  ];
+    });
+
+    // Susun INTERESTS & FOCUS AREA otomatis dari profil (coreSkills, role/profesi) + grup Hard Skills terbaru
+    const focusCandidates = [];
+    const seenFocus = new Set();
+    const addFocus = (raw) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seenFocus.has(key)) {
+        seenFocus.add(key);
+        focusCandidates.push(tr(clean));
+      }
+    };
+
+    if (activeProfile.coreSkills) {
+      activeProfile.coreSkills.split(/[·•,|/]+/).forEach((part) => {
+        if (part.trim().length > 1) addFocus(part);
+      });
+    }
+    if (activeProfile.role) {
+      activeProfile.role.split(/[·•]+/).forEach((part) => {
+        if (part.trim().length > 1) addFocus(part);
+      });
+    }
+    Array.from(hardMap.values()).forEach((grp) => addFocus(grp.label));
+
+    return {
+      skillRows: rows,
+      focusAreas: focusCandidates,
+    };
+  }, [activeSkills, activeProfile.coreSkills, activeProfile.role, t, tr]);
+
+  if (!open) return null;
+
+  const githubObj = (activeProfile.socials || []).find((s) => s.id === 'github' && s.url);
+  const githubUrl = activeProfile.githubUrl || githubObj?.url || DEFAULT_PROFILE.githubUrl;
+  const githubDisplay = githubUrl
+    ? githubUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+    : activeProfile.githubDisplay || DEFAULT_PROFILE.githubDisplay;
+
+  const linkedinObj = (activeProfile.socials || []).find((s) => s.id === 'linkedin' && s.url);
+  const linkedinUrl = activeProfile.linkedinUrl || linkedinObj?.url || '';
+  const linkedinDisplay = linkedinUrl
+    ? linkedinUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+    : '';
+
+  const instagramObj = (activeProfile.socials || []).find((s) => s.id === 'instagram' && s.url);
+  const instagramUrl = activeProfile.instagramUrl || instagramObj?.url || '';
+  const instagramHandle = instagramUrl
+    ? '@' + instagramUrl.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')
+    : '@fpratamaputra';
+
+  const displayLocation = tr(activeProfile.cityShort || activeProfile.location || t('cvModal.locationLine'));
+  const displayWhatsapp = formatWaDisplay(activeProfile.whatsappDisplay || activeProfile.whatsapp || DEFAULT_PROFILE.whatsappDisplay);
+  const displayEmail = activeProfile.email || DEFAULT_PROFILE.email;
+  const portfolioUrl = activeProfile.portfolioUrl || 'https://portofolio-faris-pratama-putra.vercel.app/';
+
+  const rawEdu = String(activeProfile.educationSummary || activeProfile.education || '').trim();
+  const isDefaultUdbEdu = !rawEdu || /^s1 teknik informatika\s*\(udb\)$/i.test(rawEdu);
+  const displayDegree = isDefaultUdbEdu ? t('cvModal.degree') : tr(rawEdu);
 
   return (
     <div
@@ -75,6 +156,7 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
               {t('cvModal.syncSubtitle', {
                 expCount: activeExperiences.length,
                 projCount: activeProjects.length,
+                skillCount: activeSkills.length,
               })}
             </p>
           </div>
@@ -98,7 +180,7 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
           </div>
         </div>
 
-        {/* Printable A4 Serif Document matching CV_FARIS PRATAMA PUTRA.pdf */}
+        {/* Printable A4 Serif Document */}
         <div
           id="cv-print-area"
           className="bg-white text-[#111827] px-8 sm:px-12 py-9 space-y-5 leading-snug"
@@ -110,10 +192,12 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
               {activeProfile.fullName}
             </h1>
             <p className="text-[9.5pt] text-slate-600">
-              {t('cvModal.locationLine')} &nbsp;|&nbsp; {activeProfile.whatsappDisplay} &nbsp;|&nbsp; {activeProfile.email}
+              {displayLocation} &nbsp;|&nbsp; {displayWhatsapp} &nbsp;|&nbsp; {displayEmail}
             </p>
             <p className="text-[9.5pt] text-slate-600">
-              https://portofolio-faris-pratama-putra.vercel.app/ &nbsp;|&nbsp; {activeProfile.githubDisplay} &nbsp;|&nbsp; instagram: {instagramHandle}
+              {portfolioUrl} &nbsp;|&nbsp; {githubDisplay}
+              {linkedinDisplay ? ` \u00A0|\u00A0 ${linkedinDisplay}` : ''}
+              {` \u00A0|\u00A0 instagram: ${instagramHandle}`}
             </p>
           </header>
 
@@ -124,10 +208,10 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
             </h2>
             <div className="flex items-baseline justify-between gap-4">
               <strong className="font-bold text-black">Universitas Duta Bangsa Surakarta</strong>
-              <span className="italic text-[9.5pt] text-slate-700 shrink-0">Surakarta, Indonesia</span>
+              <span className="italic text-[9.5pt] text-slate-700 shrink-0">{displayLocation}</span>
             </div>
             <div className="flex items-baseline justify-between gap-4 text-[10pt]">
-              <span className="italic">{t('cvModal.degree')}</span>
+              <span className="italic">{displayDegree}</span>
               <span className="italic text-[9.5pt] text-slate-700 shrink-0">{t('cvModal.studyPeriod')}</span>
             </div>
             <p className="text-[9.5pt] text-slate-800 pt-0.5 text-justify">
@@ -191,7 +275,7 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
             ))}
           </section>
 
-          {/* TECHNICAL SKILLS */}
+          {/* TECHNICAL SKILLS (Otomatis sinkron dari database Skills) */}
           <section className="cv-avoid-break space-y-1.5">
             <h2 className="text-[10.5pt] font-bold uppercase tracking-wide border-b-[1.5px] border-black pb-0.5 text-black">
               {t('cvModal.skillsHeading')}
@@ -208,13 +292,15 @@ export default function CvModal({ open, onClose, profile, experiences, projects 
             </table>
           </section>
 
-          {/* INTERESTS & FOCUS AREA */}
+          {/* INTERESTS & FOCUS AREA (Otomatis sinkron dari Profil & Grup Skill) */}
           <section className="cv-avoid-break space-y-1">
             <h2 className="text-[10.5pt] font-bold uppercase tracking-wide border-b-[1.5px] border-black pb-0.5 text-black">
               {t('cvModal.interestsHeading')}
             </h2>
             <p className="text-[9.8pt] text-slate-900">
-              Web UI/UX Development • Machine Learning &amp; Data Science • Internet of Things (IoT) • Computer Hardware Technology • Network Engineering • IT Support &amp; Operations
+              {focusAreas.length > 0
+                ? focusAreas.join(' • ')
+                : 'Web UI/UX Development • Machine Learning & Data Science • Internet of Things (IoT) • Computer Hardware Technology'}
             </p>
           </section>
         </div>

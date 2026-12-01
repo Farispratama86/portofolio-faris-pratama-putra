@@ -236,7 +236,7 @@ export const UI_TRANSLATIONS = {
     },
     cvModal: {
       previewTitle: 'Pratinjau Cetak CV / Portofolio (Format A4 ATS)',
-      syncSubtitle: 'Otomatis tersinkronisasi dengan {expCount} pengalaman & {projCount} proyek terbaru dari database',
+      syncSubtitle: 'Otomatis tersinkronisasi dengan {expCount} pengalaman, {projCount} proyek & {skillCount} keahlian terbaru dari database',
       printBtn: 'Cetak / Simpan PDF',
       closeAria: 'Tutup',
       locationLine: 'Karanganyar, Jawa Tengah, Indonesia',
@@ -512,7 +512,7 @@ export const UI_TRANSLATIONS = {
     },
     cvModal: {
       previewTitle: 'CV / Portfolio Print Preview (A4 ATS Format)',
-      syncSubtitle: 'Automatically synced with {expCount} experiences & {projCount} latest projects from database',
+      syncSubtitle: 'Automatically synced with {expCount} experiences, {projCount} projects & {skillCount} latest skills from database',
       printBtn: 'Print / Save PDF',
       closeAria: 'Close',
       locationLine: 'Karanganyar, Central Java, Indonesia',

@@ -1682,7 +1682,14 @@ export default function PortfolioHome({ onNavigate }) {
         certificate={selectedCertificate}
         onClose={() => setSelectedCertificate(null)}
       />
-      <CvModal open={cvOpen} onClose={() => setCvOpen(false)} profile={profile} experiences={experiences} projects={projects} />
+      <CvModal
+        open={cvOpen}
+        onClose={() => setCvOpen(false)}
+        profile={profile}
+        experiences={experiences}
+        projects={projects}
+        skills={skills}
+      />
       <SocialModal open={socialModalOpen} onClose={() => setSocialModalOpen(false)} profile={profile} />
 
       {toast && (

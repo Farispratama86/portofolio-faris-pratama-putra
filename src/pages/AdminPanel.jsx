@@ -2325,8 +2325,15 @@ export default function AdminPanel({ onNavigate }) {
           photoUrl: profileForm.photoUrl,
           role: profileForm.role,
           bio: profileForm.bio,
+          educationSummary: profileForm.education,
+          currentRole: profileForm.profession,
+          coreSkills: profileForm.coreSkills,
+          cityShort: profileForm.location,
           email: profileForm.email || PROFILE.email,
           whatsappDisplay: profileForm.whatsapp || PROFILE.whatsappDisplay,
+          githubUrl: profileForm.githubUrl || PROFILE.githubUrl,
+          linkedinUrl: profileForm.linkedinUrl,
+          instagramUrl: profileForm.instagramUrl,
           socials: [
             { id: 'github', label: 'GitHub', url: profileForm.githubUrl || PROFILE.githubUrl },
             { id: 'linkedin', label: 'LinkedIn', url: profileForm.linkedinUrl },
@@ -2336,6 +2343,7 @@ export default function AdminPanel({ onNavigate }) {
         }}
         experiences={experiences}
         projects={projects}
+        skills={skills}
       />
 
       <CertificateModal
