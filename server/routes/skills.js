@@ -69,12 +69,28 @@ async function ensureSkillsTable() {
   }
 }
 
+function cleanSpaces(str = '') {
+  return String(str || '').trim().replace(/\s+/g, ' ');
+}
+
+async function resolveCanonicalGroupName(rawGroup, category) {
+  const cleaned = cleanSpaces(rawGroup) || 'Umum';
+  const [rows] = await pool.query(
+    'SELECT group_name FROM skills WHERE category = ? AND LOWER(TRIM(group_name)) = LOWER(?) LIMIT 1',
+    [category, cleaned]
+  );
+  if (rows.length > 0 && rows[0].group_name) {
+    return cleanSpaces(rows[0].group_name);
+  }
+  return cleaned;
+}
+
 function normalizeSkill(row) {
   return {
     id: row.id,
-    name: row.name,
+    name: cleanSpaces(row.name),
     category: row.category || 'hard',
-    groupName: row.group_name || 'Umum',
+    groupName: cleanSpaces(row.group_name) || 'Umum',
     ratePoint: Number(row.rate_point) || 85,
     icon: row.icon || '',
     sortOrder: row.sort_order || 0,
@@ -106,17 +122,19 @@ router.post('/', requireAdmin, async (req, res) => {
       sortOrder = 0,
     } = req.body || {};
 
-    if (!name) {
+    const cleanName = cleanSpaces(name);
+    if (!cleanName) {
       return res.status(400).json({ error: 'name wajib diisi.' });
     }
 
     const validCategory = category === 'soft' ? 'soft' : 'hard';
+    const canonicalGroup = await resolveCanonicalGroupName(groupName, validCategory);
     const rate = Math.min(100, Math.max(1, Number(ratePoint) || 85));
 
     const [result] = await pool.query(
       `INSERT INTO skills (name, category, group_name, rate_point, icon, sort_order)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [name, validCategory, groupName || 'Umum', rate, icon, sortOrder]
+      [cleanName, validCategory, canonicalGroup, rate, icon, sortOrder]
     );
 
     const [rows] = await pool.query('SELECT * FROM skills WHERE id = ?', [result.insertId]);
@@ -141,15 +159,18 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const body = req.body || {};
     const validCategory = body.category ? (body.category === 'soft' ? 'soft' : 'hard') : prev.category;
     const rate = body.ratePoint !== undefined ? Math.min(100, Math.max(1, Number(body.ratePoint) || 85)) : prev.rate_point;
+    const nextName = body.name !== undefined ? cleanSpaces(body.name) : cleanSpaces(prev.name);
+    const rawGroup = body.groupName !== undefined ? body.groupName : prev.group_name;
+    const canonicalGroup = await resolveCanonicalGroupName(rawGroup, validCategory);
 
     await pool.query(
       `UPDATE skills
        SET name = ?, category = ?, group_name = ?, rate_point = ?, icon = ?, sort_order = ?
        WHERE id = ?`,
       [
-        body.name ?? prev.name,
+        nextName || prev.name,
         validCategory,
-        body.groupName ?? prev.group_name,
+        canonicalGroup,
         rate,
         body.icon ?? prev.icon,
         body.sortOrder ?? prev.sort_order,

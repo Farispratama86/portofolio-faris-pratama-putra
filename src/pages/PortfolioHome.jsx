@@ -353,11 +353,18 @@ export default function PortfolioHome({ onNavigate }) {
   const activeSkills = useMemo(() => skills.filter((s) => s.category === skillTab), [skills, skillTab]);
 
   const skillGroups = useMemo(() => {
-    const groups = {};
+    const groupsByNormKey = new Map();
     activeSkills.forEach((s) => {
-      const g = s.groupName || 'Umum';
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(s);
+      const displayLabel = String(s.groupName || 'Umum').trim().replace(/\s+/g, ' ') || 'Umum';
+      const normKey = displayLabel.toLowerCase();
+      if (!groupsByNormKey.has(normKey)) {
+        groupsByNormKey.set(normKey, { label: displayLabel, items: [] });
+      }
+      groupsByNormKey.get(normKey).items.push(s);
+    });
+    const groups = {};
+    groupsByNormKey.forEach(({ label, items }) => {
+      groups[label] = items;
     });
     return groups;
   }, [activeSkills]);

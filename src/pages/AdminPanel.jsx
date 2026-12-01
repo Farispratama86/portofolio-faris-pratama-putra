@@ -613,24 +613,36 @@ export default function AdminPanel({ onNavigate }) {
     });
   };
 
-  const resetSkillForm = () => {
+  const resetSkillForm = (preserveGroup = false) => {
+    const keep = preserveGroup === true;
     setEditingSkillId(null);
-    setSkillForm({
+    setSkillForm((prev) => ({
       name: '',
-      category: 'hard',
-      groupName: 'Web UI/UX & ML',
+      category: keep ? prev.category : 'hard',
+      groupName: keep ? prev.groupName : 'Web UI/UX & ML',
       ratePoint: 85,
       sortOrder: 0,
-    });
+    }));
+  };
+
+  const resolveAdminGroupName = (rawGroup, category) => {
+    const cleaned = String(rawGroup || '').trim().replace(/\s+/g, ' ') || 'Umum';
+    const match = skills.find(
+      (s) =>
+        s.category === category &&
+        String(s.groupName || '').trim().replace(/\s+/g, ' ').toLowerCase() === cleaned.toLowerCase()
+    );
+    return match ? String(match.groupName).trim().replace(/\s+/g, ' ') : cleaned;
   };
 
   const executeSaveSkill = async () => {
     setLoading(true);
     try {
+      const normalizedGroup = resolveAdminGroupName(skillForm.groupName, skillForm.category);
       const payload = {
-        name: skillForm.name,
+        name: String(skillForm.name || '').trim().replace(/\s+/g, ' '),
         category: skillForm.category,
-        groupName: skillForm.groupName,
+        groupName: normalizedGroup,
         ratePoint: Number(skillForm.ratePoint) || 85,
         sortOrder: Number(skillForm.sortOrder) || 0,
       };
@@ -639,12 +651,13 @@ export default function AdminPanel({ onNavigate }) {
         const updated = await updateSkill(editingSkillId, payload, token);
         setSkills((prev) => prev.map((s) => (s.id === editingSkillId ? updated : s)));
         notify('Keahlian berhasil diperbarui.');
+        resetSkillForm(false);
       } else {
         const created = await createSkill(payload, token);
         setSkills((prev) => [...prev, created]);
-        notify('Keahlian baru berhasil ditambahkan!');
+        notify(`Keahlian ditambahkan ke kelompok "${created.groupName}"!`);
+        resetSkillForm(true);
       }
-      resetSkillForm();
     } catch (err) {
       notify(`Error: ${err.message}`);
     } finally {
@@ -655,11 +668,12 @@ export default function AdminPanel({ onNavigate }) {
 
   const handleSaveSkill = (e) => {
     e.preventDefault();
+    const canonicalGroup = resolveAdminGroupName(skillForm.groupName, skillForm.category);
     setPendingAction({
       type: editingSkillId ? 'update' : 'create',
       entityLabel: 'Keahlian',
-      itemName: skillForm.name,
-      itemSubtitle: `${skillForm.category === 'hard' ? 'Hard Skill' : 'Soft Skill'} · ${skillForm.groupName} (${skillForm.ratePoint}%)`,
+      itemName: String(skillForm.name || '').trim().replace(/\s+/g, ' '),
+      itemSubtitle: `${skillForm.category === 'hard' ? 'Hard Skill' : 'Soft Skill'} · ${canonicalGroup} (${skillForm.ratePoint}%)`,
       onConfirm: executeSaveSkill,
     });
   };
@@ -1925,7 +1939,7 @@ export default function AdminPanel({ onNavigate }) {
               <div className="flex items-center justify-between">
                 <h2 className="font-serif-editorial text-xl text-[#EDE6D6]">{editingSkillId ? 'Edit Keahlian' : 'Tambah Keahlian Baru'}</h2>
                 {editingSkillId && (
-                  <button type="button" onClick={resetSkillForm} className="text-xs text-[#C2B8A7] hover:text-[#EF4444]">
+                  <button type="button" onClick={() => resetSkillForm(false)} className="text-xs text-[#C2B8A7] hover:text-[#EF4444]">
                     Batal Edit
                   </button>
                 )}
@@ -1980,31 +1994,72 @@ export default function AdminPanel({ onNavigate }) {
                 <input
                   type="text"
                   required
+                  list="skill-group-suggestions"
                   value={skillForm.groupName}
                   onChange={(e) => setSkillForm({ ...skillForm, groupName: e.target.value })}
-                  placeholder="Contoh: Web UI/UX & ML, Programming Languages..."
+                  onBlur={(e) =>
+                    setSkillForm((prev) => ({
+                      ...prev,
+                      groupName: resolveAdminGroupName(e.target.value, prev.category),
+                    }))
+                  }
+                  placeholder="Pilih grup yang ada di bawah atau ketik grup baru..."
                   className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
                 />
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="text-[11px] text-[#938878] block w-full">Pilihan Cepat Grup:</span>
-                  {(skillForm.category === 'hard'
-                    ? ['Web UI/UX & ML', 'Programming Languages', 'IoT & Embedded', 'Database, Cloud & IT']
-                    : ['Problem Solving & Analisis', 'Komunikasi & Tim', 'Manajemen & Kerja Profesional']
-                  ).map((grp) => (
-                    <button
-                      key={grp}
-                      type="button"
-                      onClick={() => setSkillForm({ ...skillForm, groupName: grp })}
-                      className={`text-[11px] px-2 py-0.5 rounded-lg border transition-all ${
-                        skillForm.groupName === grp
-                          ? 'bg-[#DC2626]/20 border-[#DC2626]/50 text-[#FCA5A5]'
-                          : 'bg-[#1C1917] border-[#302A26] text-[#C2B8A7] hover:text-[#EDE6D6]'
-                      }`}
-                    >
-                      {grp}
-                    </button>
-                  ))}
-                </div>
+                {(() => {
+                  const defaults =
+                    skillForm.category === 'hard'
+                      ? ['Web UI/UX & ML', 'Programming Languages', 'IoT & Embedded', 'Database, Cloud & IT']
+                      : ['Problem Solving & Analisis', 'Komunikasi & Tim', 'Manajemen & Kerja Profesional'];
+
+                  const dbGroups = skills
+                    .filter((s) => s.category === skillForm.category && s.groupName)
+                    .map((s) => String(s.groupName).trim().replace(/\s+/g, ' '));
+
+                  const seen = new Set();
+                  const mergedGroups = [];
+                  [...dbGroups, ...defaults].forEach((g) => {
+                    const key = g.toLowerCase();
+                    if (g && !seen.has(key)) {
+                      seen.add(key);
+                      mergedGroups.push(g);
+                    }
+                  });
+
+                  const currentNorm = String(skillForm.groupName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+                  return (
+                    <>
+                      <datalist id="skill-group-suggestions">
+                        {mergedGroups.map((grp) => (
+                          <option key={grp} value={grp} />
+                        ))}
+                      </datalist>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <span className="text-[11px] text-[#938878] block w-full">
+                          Pilihan Cepat Grup (Klik untuk menyamakan kelompok):
+                        </span>
+                        {mergedGroups.map((grp) => {
+                          const isSelected = currentNorm === grp.toLowerCase();
+                          return (
+                            <button
+                              key={grp}
+                              type="button"
+                              onClick={() => setSkillForm({ ...skillForm, groupName: grp })}
+                              className={`text-[11px] px-2 py-0.5 rounded-lg border transition-all ${
+                                isSelected
+                                  ? 'bg-[#DC2626]/20 border-[#DC2626]/50 text-[#FCA5A5]'
+                                  : 'bg-[#1C1917] border-[#302A26] text-[#C2B8A7] hover:text-[#EDE6D6]'
+                              }`}
+                            >
+                              {grp}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Nama Keahlian */}
