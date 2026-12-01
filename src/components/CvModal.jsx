@@ -256,23 +256,42 @@ export default function CvModal({ open, onClose, profile, experiences, projects,
             <h2 className="text-[10.5pt] font-bold uppercase tracking-wide border-b-[1.5px] border-black pb-0.5 text-black">
               {t('cvModal.projectsHeading')}
             </h2>
-            {activeProjects.map((proj) => (
-              <div key={proj.id} className="cv-avoid-break space-y-0.5">
-                <div className="flex items-baseline justify-between gap-4">
-                  <strong className="font-bold text-black">{tr(proj.title)}</strong>
-                  <span className="italic text-[9.5pt] text-slate-700 shrink-0">{proj.year}</span>
+            {activeProjects.map((proj) => {
+              const liveUrl = (proj.liveUrl || '').trim();
+              const lowerUrl = liveUrl.toLowerCase();
+              const isJournal =
+                lowerUrl.includes('ojs.') ||
+                lowerUrl.includes('journal') ||
+                lowerUrl.includes('article') ||
+                lowerUrl.includes('jurnal') ||
+                lowerUrl.includes('doi.org') ||
+                proj.category === 'iot';
+
+              return (
+                <div key={proj.id} className="cv-avoid-break space-y-0.5">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <strong className="font-bold text-black">{tr(proj.title)}</strong>
+                    <span className="italic text-[9.5pt] text-slate-700 shrink-0">{proj.year}</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5 text-[9.8pt] text-slate-900 text-justify">
+                    <li>{tr(proj.summary)}</li>
+                    {proj.tags && proj.tags.length > 0 && (
+                      <li>
+                        <span className="font-semibold">Stack:</span> {proj.tags.join(', ')}
+                      </li>
+                    )}
+                    {liveUrl && (
+                      <li className="break-words">
+                        <span className="font-semibold">
+                          {isJournal ? t('projects.publicationJournal') : t('projects.liveDemo')}:
+                        </span>{' '}
+                        {liveUrl}
+                      </li>
+                    )}
+                  </ul>
                 </div>
-                <ul className="list-disc pl-5 space-y-0.5 text-[9.8pt] text-slate-900 text-justify">
-                  <li>{tr(proj.summary)}</li>
-                  {proj.tags && proj.tags.length > 0 && (
-                    <li>
-                      <span className="font-semibold">Stack:</span> {proj.tags.join(', ')}
-                      {proj.liveUrl ? ` · Live: ${proj.liveUrl}` : ''}
-                    </li>
-                  )}
-                </ul>
-              </div>
-            ))}
+              );
+            })}
           </section>
 
           {/* TECHNICAL SKILLS (Otomatis sinkron dari database Skills) */}
