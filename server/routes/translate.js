@@ -22,8 +22,12 @@ const PROTECTED_TERMS = [
   'Facebook Marketplace',
   'WhatsApp Business',
   'Java Swing GUI',
+  'Exploratory Data Analysis',
   'Speed Computer',
   'FIKOM Preloved',
+  'Data Analytics',
+  'Data Analysis',
+  'Data Entry',
   'Tailwind CSS',
   'scikit-learn',
   'NetBeans IDE',
@@ -33,6 +37,14 @@ const PROTECTED_TERMS = [
   'TiDB Cloud',
   'Google Cloud',
   'UAT Testing',
+  'OpenPyXL',
+  'PyInstaller',
+  'DuckDB',
+  'Plotly',
+  'Pandas',
+  'NumPy',
+  'K-Means',
+  'FPDF2',
   'Node.js',
   'Express',
   'Cloudinary',
@@ -79,6 +91,7 @@ const PROTECTED_TERMS = [
   'PHP',
   'C++',
   'UDB',
+  'RFM',
   'Git',
   'SSO',
   'COD',
@@ -121,17 +134,7 @@ function unmaskProtectedTerms(text, placeholders) {
   });
 }
 
-async function translateSingleViaGoogle(text, sourceLang = 'id', targetLang = 'en') {
-  const cleanText = String(text || '').trim();
-  if (!cleanText) return text;
-
-  const cacheKey = `${sourceLang}->${targetLang}:${cleanText}`;
-  if (serverTranslationCache.has(cacheKey)) {
-    return serverTranslationCache.get(cacheKey);
-  }
-
-  const { masked, placeholders } = maskProtectedTerms(cleanText);
-
+async function fetchGoogleGtx(masked, sourceLang, targetLang) {
   const url =
     `https://translate.googleapis.com/translate_a/single?client=gtx` +
     `&sl=${encodeURIComponent(sourceLang)}` +
@@ -141,23 +144,93 @@ async function translateSingleViaGoogle(text, sourceLang = 'id', targetLang = 'e
   const res = await fetch(url, {
     method: 'GET',
     headers: { 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(5500),
   });
-
-  if (!res.ok) {
-    throw new Error(`Translate upstream status ${res.status}`);
-  }
-
+  if (!res.ok) throw new Error(`gtx status ${res.status}`);
   const data = await res.json();
-  let translated = '';
   if (Array.isArray(data) && Array.isArray(data[0])) {
-    translated = data[0]
+    const out = data[0]
       .map((part) => (Array.isArray(part) && typeof part[0] === 'string' ? part[0] : ''))
-      .join('');
+      .join('')
+      .trim();
+    if (out) return out;
+  }
+  throw new Error('gtx empty');
+}
+
+async function fetchGoogleClients5(masked, sourceLang, targetLang) {
+  const url =
+    `https://clients5.google.com/translate_a/t?client=dict-chrome-ex` +
+    `&sl=${encodeURIComponent(sourceLang)}` +
+    `&tl=${encodeURIComponent(targetLang)}` +
+    `&q=${encodeURIComponent(masked)}`;
+
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(5500),
+  });
+  if (!res.ok) throw new Error(`clients5 status ${res.status}`);
+  const data = await res.json();
+  if (Array.isArray(data)) {
+    const first = data[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+    if (Array.isArray(first) && typeof first[0] === 'string' && first[0].trim()) {
+      return first[0].trim();
+    }
+  }
+  throw new Error('clients5 empty');
+}
+
+async function fetchMyMemory(masked, sourceLang, targetLang) {
+  if (masked.length > 480) throw new Error('mymemory length exceeded');
+  const src = sourceLang === 'en' ? 'en' : 'id';
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(masked)}&langpair=${src}|${targetLang}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    signal: AbortSignal.timeout(5500),
+  });
+  if (!res.ok) throw new Error(`mymemory status ${res.status}`);
+  const data = await res.json();
+  const out = data?.responseData?.translatedText;
+  if (typeof out === 'string' && out.trim() && data?.responseStatus === 200) {
+    return out.trim();
+  }
+  throw new Error('mymemory empty');
+}
+
+async function translateSingleViaGoogle(text, sourceLang = 'auto', targetLang = 'en') {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return text;
+
+  const cacheKey = `${sourceLang}->${targetLang}:${cleanText}`;
+  if (serverTranslationCache.has(cacheKey)) {
+    return serverTranslationCache.get(cacheKey);
   }
 
-  const restored = unmaskProtectedTerms(translated || cleanText, placeholders).trim();
-  const finalResult = restored || cleanText;
+  const { masked, placeholders } = maskProtectedTerms(cleanText);
+  let rawTranslated = '';
+
+  const providers = [fetchGoogleGtx, fetchGoogleClients5, fetchMyMemory];
+  let lastErr = null;
+
+  for (const provider of providers) {
+    try {
+      rawTranslated = await provider(masked, sourceLang, targetLang);
+      if (rawTranslated) break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!rawTranslated) {
+    throw lastErr || new Error('Semua layanan terjemahan gagal');
+  }
+
+  const finalResult = unmaskProtectedTerms(rawTranslated, placeholders).trim();
+  if (!finalResult) {
+    throw new Error('Hasil terjemahan kosong');
+  }
 
   if (serverTranslationCache.size >= MAX_CACHE_ENTRIES) {
     const firstKey = serverTranslationCache.keys().next().value;
@@ -169,11 +242,12 @@ async function translateSingleViaGoogle(text, sourceLang = 'id', targetLang = 'e
 }
 
 // POST /api/translate
-// Body: { texts: string[], sourceLang?: 'id', targetLang?: 'en' }
+// Body: { texts: string[], sourceLang?: 'auto' | 'id' | 'en', targetLang?: 'en' | 'id' }
 router.post('/', async (req, res) => {
   try {
     const rawTexts = Array.isArray(req.body?.texts) ? req.body.texts : [];
-    const sourceLang = req.body?.sourceLang === 'en' ? 'en' : 'id';
+    const reqSource = req.body?.sourceLang;
+    const sourceLang = reqSource === 'en' ? 'en' : reqSource === 'id' ? 'id' : 'auto';
     const targetLang = req.body?.targetLang === 'id' ? 'id' : 'en';
 
     const uniqueTexts = Array.from(
@@ -182,43 +256,47 @@ router.post('/', async (req, res) => {
           .filter((t) => typeof t === 'string' && t.trim().length > 0)
           .map((t) => t.trim())
       )
-    ).slice(0, 120);
+    ).slice(0, 250);
 
-    if (uniqueTexts.length === 0 || sourceLang === targetLang) {
+    if (uniqueTexts.length === 0 || (sourceLang !== 'auto' && sourceLang === targetLang)) {
       const identity = {};
       uniqueTexts.forEach((t) => {
         identity[t] = t;
       });
-      return res.json({ translations: identity, fallback: false });
+      return res.json({ translations: identity, failed: [], fallback: false });
     }
 
     const translations = {};
-    let hadFallback = false;
+    const failed = [];
 
-    // Proses paralel bertahap (maksimal 6 sekaligus) agar cepat namun tidak memicu rate-limit
-    const CONCURRENCY = 6;
+    // Proses paralel bertahap (maksimal 5 sekaligus) agar cepat & tidak memicu rate-limit
+    const CONCURRENCY = 5;
     for (let i = 0; i < uniqueTexts.length; i += CONCURRENCY) {
       const batch = uniqueTexts.slice(i, i + CONCURRENCY);
       const results = await Promise.all(
         batch.map(async (orig) => {
           try {
             const tr = await translateSingleViaGoogle(orig, sourceLang, targetLang);
-            return [orig, tr];
+            return { orig, tr, ok: true };
           } catch {
-            hadFallback = true;
-            return [orig, orig];
+            return { orig, tr: null, ok: false };
           }
         })
       );
-      results.forEach(([orig, tr]) => {
-        translations[orig] = tr;
+      results.forEach(({ orig, tr, ok }) => {
+        if (ok && typeof tr === 'string' && tr.length > 0) {
+          translations[orig] = tr;
+        } else {
+          // PENTING: Jangan simpan teks asli gagal sebagai terjemahan agar cache klien tidak teracuni
+          failed.push(orig);
+        }
       });
     }
 
-    return res.json({ translations, fallback: hadFallback });
+    return res.json({ translations, failed, fallback: failed.length > 0 });
   } catch (err) {
     console.error('Translate error:', err);
-    return res.json({ translations: {}, fallback: true });
+    return res.json({ translations: {}, failed: [], fallback: true });
   }
 });
 

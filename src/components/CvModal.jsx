@@ -21,7 +21,7 @@ function formatWaDisplay(raw = '') {
 }
 
 export default function CvModal({ open, onClose, profile, experiences, projects, skills }) {
-  const { t, tr } = useLanguage();
+  const { lang, t, tr, ensureTranslations } = useLanguage();
 
   useEffect(() => {
     if (!open) return undefined;
@@ -134,6 +134,43 @@ export default function CvModal({ open, onClose, profile, experiences, projects,
   const isDefaultUdbEdu = !rawEdu || /^s1 teknik informatika\s*\(udb\)$/i.test(rawEdu);
   const displayDegree = isDefaultUdbEdu ? t('cvModal.degree') : tr(rawEdu);
 
+  useEffect(() => {
+    if (!open || lang !== 'en') return;
+    const batch = [];
+    if (activeProfile.cityShort || activeProfile.location) batch.push(activeProfile.cityShort || activeProfile.location);
+    if (!isDefaultUdbEdu && rawEdu) batch.push(rawEdu);
+    if (activeProfile.coreSkills) {
+      activeProfile.coreSkills.split(/[·•,|/]+/).forEach((part) => {
+        if (part.trim().length > 1) batch.push(part.trim());
+      });
+    }
+    if (activeProfile.role) {
+      activeProfile.role.split(/[·•]+/).forEach((part) => {
+        if (part.trim().length > 1) batch.push(part.trim());
+      });
+    }
+    activeExperiences.forEach((exp) => {
+      if (exp.role) batch.push(exp.role);
+      if (exp.location) batch.push(exp.location);
+      if (exp.period) batch.push(exp.period);
+      (exp.sections || []).forEach((sec) => {
+        if (sec.heading) batch.push(sec.heading);
+        (sec.bullets || []).forEach((b) => {
+          if (b) batch.push(b);
+        });
+      });
+    });
+    activeProjects.forEach((p) => {
+      if (p.title) batch.push(p.title);
+      if (p.summary) batch.push(p.summary);
+    });
+    activeSkills.forEach((s) => {
+      if (s.name) batch.push(s.name);
+      if (s.groupName) batch.push(s.groupName);
+    });
+    ensureTranslations(batch);
+  }, [open, lang, activeProfile, activeExperiences, activeProjects, activeSkills, isDefaultUdbEdu, rawEdu, ensureTranslations]);
+
   return (
     <div
       id="cv-print-modal-wrapper"
@@ -230,7 +267,7 @@ export default function CvModal({ open, onClose, profile, experiences, projects,
                   <strong className="font-bold text-black">
                     {exp.company} — {tr(exp.role)}
                   </strong>
-                  <span className="italic text-[9.5pt] text-slate-700 shrink-0">{exp.location}</span>
+                  <span className="italic text-[9.5pt] text-slate-700 shrink-0">{tr(exp.location)}</span>
                 </div>
                 {(exp.sections || []).map((sec, idx) => (
                   <div key={sec.heading + idx} className="space-y-1">

@@ -173,7 +173,7 @@ export async function deleteSkill(id, token) {
   });
 }
 
-export async function translateBatch(texts = [], targetLang = 'en', sourceLang = 'id') {
+export async function translateBatch(texts = [], targetLang = 'en', sourceLang = 'auto') {
   try {
     const json = await request('/api/translate', {
       method: 'POST',

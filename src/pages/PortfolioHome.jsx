@@ -247,23 +247,34 @@ export default function PortfolioHome({ onNavigate }) {
     };
   }, []);
 
-  // Otomatis terjemahkan konten dinamis dari database saat bahasa Inggris dipilih
+  // Otomatis terjemahkan konten dinamis dari database saat bahasa Inggris dipilih (tunggu data live selesai dimuat)
   useEffect(() => {
-    if (lang !== 'en') return;
+    if (lang !== 'en' || dataSource === 'loading') return;
 
     const batch = [];
-    if (profile?.role) batch.push(profile.role);
+    if (profile?.role) {
+      batch.push(profile.role);
+      profile.role.split(/[·•]+/).forEach((part) => {
+        if (part.trim().length > 1) batch.push(part.trim());
+      });
+    }
     if (profile?.bio) batch.push(profile.bio);
     if (profile?.availabilityStatus) batch.push(profile.availabilityStatus);
     if (profile?.educationSummary) batch.push(profile.educationSummary);
     if (profile?.currentRole) batch.push(profile.currentRole);
-    if (profile?.coreSkills) batch.push(profile.coreSkills);
+    if (profile?.coreSkills) {
+      batch.push(profile.coreSkills);
+      profile.coreSkills.split(/[·•,|/]+/).forEach((part) => {
+        if (part.trim().length > 1) batch.push(part.trim());
+      });
+    }
     if (profile?.cityShort) batch.push(profile.cityShort);
 
     experiences.forEach((exp) => {
       if (exp.badge) batch.push(exp.badge);
       if (exp.role) batch.push(exp.role);
       if (exp.period) batch.push(exp.period);
+      if (exp.location) batch.push(exp.location);
       (exp.sections || []).forEach((sec) => {
         if (sec.heading) batch.push(sec.heading);
         (sec.bullets || []).forEach((b) => {
@@ -294,7 +305,7 @@ export default function PortfolioHome({ onNavigate }) {
     });
 
     ensureTranslations(batch);
-  }, [lang, profile, experiences, projects, certificates, skills, ensureTranslations]);
+  }, [lang, dataSource, profile, experiences, projects, certificates, skills, ensureTranslations]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('light-theme', theme === 'light');
@@ -788,7 +799,7 @@ export default function PortfolioHome({ onNavigate }) {
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-subtle">
                       <div className="space-y-1">
                         <div className="font-mono-code text-[11px] text-muted uppercase tracking-widest">
-                          LOG // 0{idx + 1} · {exp.location}
+                          LOG // 0{idx + 1} · {tr(exp.location)}
                         </div>
                         <h3 className="font-serif-editorial text-2xl sm:text-3xl text-[var(--text-primary)] leading-tight">
                           {tr(exp.role)}

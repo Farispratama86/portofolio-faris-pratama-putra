@@ -3,9 +3,22 @@ import { UI_TRANSLATIONS, resolveLocalTranslation } from '../i18n/translations';
 import { translateBatch } from '../services/api';
 
 const LANG_STORAGE_KEY = 'faris-portfolio-lang';
-const TR_CACHE_STORAGE_KEY = 'faris-portfolio-tr-en-v1';
+const TR_CACHE_STORAGE_KEY = 'faris-portfolio-tr-en-v2';
+const LEGACY_CACHE_KEYS = ['faris-portfolio-tr-en-v1'];
+const TRANSLATE_CHUNK_SIZE = 15;
 
 const LanguageContext = createContext(null);
+
+const ID_SENTENCE_HINT_RE =
+  /\b(yang|dan|dengan|untuk|pada|dari|serta|sebagai|berbasis|menggunakan|melalui|dalam|terhadap|hingga|secara|mahasiswa|pengembangan|perancangan|sistem|aplikasi|pengujian|berfokus|terampil|mengolah|menghasilkan|memastikan|mendukung|bekerja|pengalaman|layanan|jaringan|perangkat|keamanan|otomasi)\b/i;
+
+function isLikelyUntranslatedIndonesian(orig, translated) {
+  if (typeof orig !== 'string' || typeof translated !== 'string') return false;
+  const o = orig.trim();
+  const t = translated.trim();
+  if (!t) return true;
+  return o === t && o.length >= 20 && ID_SENTENCE_HINT_RE.test(o);
+}
 
 function readInitialLang() {
   try {
@@ -18,10 +31,24 @@ function readInitialLang() {
 
 function readInitialCache() {
   try {
+    LEGACY_CACHE_KEYS.forEach((legacyKey) => {
+      try {
+        localStorage.removeItem(legacyKey);
+      } catch {
+        // ignore
+      }
+    });
     const raw = localStorage.getItem(TR_CACHE_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cleaned = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.trim() && !isLikelyUntranslatedIndonesian(k, v)) {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
   } catch {
     return {};
   }
@@ -95,44 +122,57 @@ export function LanguageProvider({ children }) {
     [lang, enCache]
   );
 
-  // Batch fetch terjemahan yang belum ada di cache
+  // Batch fetch terjemahan dalam potongan kecil (chunk 15) agar cepat, responsif & bebas timeout Vercel
   const ensureTranslations = useCallback(async (texts = []) => {
     if (lang !== 'en' || !Array.isArray(texts) || texts.length === 0) return;
 
     const currentCache = cacheRef.current;
     const missing = [];
+    const seenInBatch = new Set();
 
     for (const raw of texts) {
       if (typeof raw !== 'string') continue;
       const trimmed = raw.trim();
-      if (!trimmed) continue;
+      if (!trimmed || seenInBatch.has(trimmed)) continue;
+      seenInBatch.add(trimmed);
       if (resolveLocalTranslation(trimmed)) continue;
-      if (currentCache[trimmed]) continue;
+      if (currentCache[trimmed] && !isLikelyUntranslatedIndonesian(trimmed, currentCache[trimmed])) continue;
       if (inFlightRef.current.has(trimmed)) continue;
       missing.push(trimmed);
     }
 
-    const uniqueMissing = Array.from(new Set(missing));
-    if (uniqueMissing.length === 0) return;
+    if (missing.length === 0) return;
 
-    uniqueMissing.forEach((item) => inFlightRef.current.add(item));
+    missing.forEach((item) => inFlightRef.current.add(item));
     setTranslating(true);
 
     try {
-      const result = await translateBatch(uniqueMissing, 'en', 'id');
-      if (result && Object.keys(result).length > 0) {
-        setEnCache((prev) => {
-          const next = { ...prev, ...result };
-          try {
-            localStorage.setItem(TR_CACHE_STORAGE_KEY, JSON.stringify(next));
-          } catch {
-            // ignore quota errors
+      for (let i = 0; i < missing.length; i += TRANSLATE_CHUNK_SIZE) {
+        const chunk = missing.slice(i, i + TRANSLATE_CHUNK_SIZE);
+        const result = await translateBatch(chunk, 'en', 'auto');
+        if (result && typeof result === 'object') {
+          const validEntries = {};
+          for (const [orig, translated] of Object.entries(result)) {
+            if (typeof translated === 'string' && translated.trim() && !isLikelyUntranslatedIndonesian(orig, translated)) {
+              validEntries[orig] = translated;
+            }
           }
-          return next;
-        });
+          if (Object.keys(validEntries).length > 0) {
+            setEnCache((prev) => {
+              const next = { ...prev, ...validEntries };
+              cacheRef.current = next;
+              try {
+                localStorage.setItem(TR_CACHE_STORAGE_KEY, JSON.stringify(next));
+              } catch {
+                // ignore quota errors
+              }
+              return next;
+            });
+          }
+        }
       }
     } finally {
-      uniqueMissing.forEach((item) => inFlightRef.current.delete(item));
+      missing.forEach((item) => inFlightRef.current.delete(item));
       if (inFlightRef.current.size === 0) {
         setTranslating(false);
       }

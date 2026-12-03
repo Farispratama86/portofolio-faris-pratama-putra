@@ -556,12 +556,16 @@ export const UI_TRANSLATIONS = {
 
 // Glosarium deterministik lokal (ID -> EN) untuk bulan, badge, kategori, grup skill & label pendek
 const LOCAL_EN_GLOSSARY = {
-  // Kartu Identitas Hero
+  // Kartu Identitas Hero & Domisili
   'Terbuka untuk Peluang': 'Open to Opportunities',
   'S1 Teknik Informatika (UDB)': 'B.Sc. Informatics Engineering (UDB)',
   'Web UI/UX & IT Developer': 'Web UI/UX & IT Developer',
   'Ex-Intern Web UI/UX @ VINIX7': 'Ex-Intern Web UI/UX @ VINIX7',
   'Web UI/UX · Machine Learning · IoT': 'Web UI/UX · Machine Learning · IoT',
+  'Karanganyar, Jawa Tengah, Indonesia': 'Karanganyar, Central Java, Indonesia',
+  'Sleman, DIY, Indonesia': 'Sleman, Yogyakarta, Indonesia',
+  'Surakarta, Indonesia': 'Surakarta, Indonesia',
+  'Data Analyst & Data Entry': 'Data Analyst & Data Entry',
 
   // Badges pengalaman
   'Magang · Hybrid': 'Internship · Hybrid',
