@@ -8,7 +8,9 @@ async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, options);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request gagal (${res.status})`);
+    const err = new Error(data.error || `Request gagal (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -28,6 +30,12 @@ export async function loginAdmin(email, password) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function verifyAdminToken(token) {
+  return request('/api/auth/verify', {
+    headers: { Authorization: `Bearer ${token}` },
   });
 }
 

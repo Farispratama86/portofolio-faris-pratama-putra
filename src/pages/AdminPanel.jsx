@@ -60,14 +60,37 @@ import {
   updateProject,
   updateSkill,
   uploadCroppedImage,
+  verifyAdminToken,
 } from '../services/api';
 
 const TOKEN_KEY = 'faris-admin-jwt';
 
+function isJwtExpired(jwtToken) {
+  if (!jwtToken || typeof jwtToken !== 'string') return true;
+  try {
+    const parts = jwtToken.split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (payload?.exp && Date.now() >= payload.exp * 1000) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export default function AdminPanel({ onNavigate }) {
   const [token, setToken] = useState(() => {
     try {
-      return localStorage.getItem(TOKEN_KEY) || '';
+      const saved = localStorage.getItem(TOKEN_KEY) || '';
+      if (saved && isJwtExpired(saved)) {
+        localStorage.removeItem(TOKEN_KEY);
+        return '';
+      }
+      return saved;
     } catch {
       return '';
     }
@@ -76,6 +99,10 @@ export default function AdminPanel({ onNavigate }) {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthError, setReauthError] = useState('');
+  const [reauthLoading, setReauthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState('projects');
   const [projects, setProjects] = useState([]);
@@ -165,8 +192,51 @@ export default function AdminPanel({ onNavigate }) {
     setTimeout(() => setToast(''), 3200);
   };
 
+  const handleActionError = (err) => {
+    const msg = err?.message || 'Terjadi kesalahan.';
+    if (err?.status === 401 || /token.*(tidak valid|kedaluwarsa|diperlukan)/i.test(msg)) {
+      setReauthError('Token sesi telah kedaluwarsa atau tidak valid. Login ulang di bawah — isi form Anda tetap aman.');
+      setReauthOpen(true);
+      notify('Sesi login habis. Masukkan password untuk melanjutkan.');
+      return;
+    }
+    notify(`Error: ${msg}`);
+  };
+
+  const handleReauthSubmit = async (e) => {
+    e.preventDefault();
+    setReauthError('');
+    setReauthLoading(true);
+    try {
+      const res = await loginAdmin(email, reauthPassword);
+      setToken(res.token);
+      try {
+        localStorage.setItem(TOKEN_KEY, res.token);
+      } catch {
+        // ignore
+      }
+      setReauthPassword('');
+      setReauthOpen(false);
+      notify('Token diperbarui! Silakan klik Simpan kembali.');
+    } catch (err) {
+      setReauthError(err.message || 'Password tidak valid.');
+    } finally {
+      setReauthLoading(false);
+    }
+  };
+
   const loadAll = async () => {
     try {
+      const tokenCheck = await verifyAdminToken(token).catch((err) => {
+        if (err?.status === 401) return { invalid: true };
+        return { invalid: false };
+      });
+      if (tokenCheck?.invalid) {
+        handleLogout();
+        setLoginError('Sesi login telah kedaluwarsa atau token tidak valid. Silakan login ulang.');
+        return;
+      }
+
       const [p, e, c, s, prof] = await Promise.all([
         fetchProjects(),
         fetchExperiences(),
@@ -284,7 +354,7 @@ export default function AdminPanel({ onNavigate }) {
       }));
       notify('Profil & foto berhasil disimpan ke Cloudinary dan TiDB Cloud!');
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      handleActionError(err);
     } finally {
       setLoading(false);
       setPendingAction(null);
@@ -404,7 +474,7 @@ export default function AdminPanel({ onNavigate }) {
       }
       resetProjectForm();
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      handleActionError(err);
     } finally {
       setLoading(false);
       setPendingAction(null);
@@ -436,7 +506,7 @@ export default function AdminPanel({ onNavigate }) {
           if (editingProjectId === project.id) resetProjectForm();
           notify('Proyek dihapus.');
         } catch (err) {
-          notify(`Error: ${err.message}`);
+          handleActionError(err);
         } finally {
           setLoading(false);
           setPendingAction(null);
@@ -480,7 +550,7 @@ export default function AdminPanel({ onNavigate }) {
       }
       resetExpForm();
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      handleActionError(err);
     } finally {
       setLoading(false);
       setPendingAction(null);
@@ -512,7 +582,7 @@ export default function AdminPanel({ onNavigate }) {
           if (editingExpId === exp.id) resetExpForm();
           notify('Pengalaman dihapus.');
         } catch (err) {
-          notify(`Error: ${err.message}`);
+          handleActionError(err);
         } finally {
           setLoading(false);
           setPendingAction(null);
@@ -572,7 +642,7 @@ export default function AdminPanel({ onNavigate }) {
       }
       resetCertForm();
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      handleActionError(err);
     } finally {
       setLoading(false);
       setPendingAction(null);
@@ -604,7 +674,7 @@ export default function AdminPanel({ onNavigate }) {
           if (editingCertId === cert.id) resetCertForm();
           notify('Sertifikat dihapus.');
         } catch (err) {
-          notify(`Error: ${err.message}`);
+          handleActionError(err);
         } finally {
           setLoading(false);
           setPendingAction(null);
@@ -659,7 +729,7 @@ export default function AdminPanel({ onNavigate }) {
         resetSkillForm(true);
       }
     } catch (err) {
-      notify(`Error: ${err.message}`);
+      handleActionError(err);
     } finally {
       setLoading(false);
       setPendingAction(null);
@@ -692,7 +762,7 @@ export default function AdminPanel({ onNavigate }) {
           if (editingSkillId === skill.id) resetSkillForm();
           notify('Keahlian dihapus.');
         } catch (err) {
-          notify(`Error: ${err.message}`);
+          handleActionError(err);
         } finally {
           setLoading(false);
           setPendingAction(null);
@@ -2358,6 +2428,81 @@ export default function AdminPanel({ onNavigate }) {
           if (!loading) setPendingAction(null);
         }}
       />
+
+      {reauthOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-xl border border-[#302A26] bg-[#181615] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono-code text-[11px] uppercase tracking-widest text-[#EF4444]">
+                  SESI ARSIPARIS KEDALUWARSA
+                </p>
+                <h3 className="font-editorial text-2xl text-[#EDE6D6] mt-0.5">
+                  Perbarui Token Login
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReauthOpen(false)}
+                className="text-xs font-mono-code px-2.5 py-1 rounded border border-[#302A26] text-[#C2B8A7] hover:text-[#EDE6D6]"
+              >
+                Tutup
+              </button>
+            </div>
+            <p className="text-xs text-[#C2B8A7] leading-relaxed">
+              {reauthError || 'Token JWT Anda telah habis masa berlakunya. Masukkan password Admin untuk memperbarui sesi tanpa menghilangkan isi form yang sedang Anda ketik.'}
+            </p>
+            <form onSubmit={handleReauthSubmit} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-mono-code uppercase tracking-wider text-[#C2B8A7] mb-1">
+                  Email Admin
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#100F0E] border border-[#302A26] text-sm text-[#EDE6D6] outline-none focus:border-[#DC2626]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-mono-code uppercase tracking-wider text-[#C2B8A7] mb-1">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  value={reauthPassword}
+                  onChange={(e) => setReauthPassword(e.target.value)}
+                  placeholder="Masukkan password admin..."
+                  required
+                  autoFocus
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#100F0E] border border-[#302A26] text-sm text-[#EDE6D6] outline-none focus:border-[#DC2626]"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReauthOpen(false);
+                    handleLogout();
+                  }}
+                  className="px-3.5 py-2 rounded-lg border border-[#302A26] text-xs font-mono-code text-[#C2B8A7] hover:text-[#EDE6D6]"
+                >
+                  Keluar Penuh
+                </button>
+                <button
+                  type="submit"
+                  disabled={reauthLoading}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-mono-code font-semibold disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {reauthLoading ? 'Memverifikasi...' : 'Perbarui Sesi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-[#1C1917] text-white text-sm font-medium shadow-xl border border-[#DC2626]/45">
