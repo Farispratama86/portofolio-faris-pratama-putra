@@ -105,34 +105,8 @@ export default function CvModal({ open, onClose, profile, experiences, projects,
     };
   }, [activeSkills, activeProfile.coreSkills, activeProfile.role, t, tr]);
 
-  if (!open) return null;
-
-  const githubObj = (activeProfile.socials || []).find((s) => s.id === 'github' && s.url);
-  const githubUrl = activeProfile.githubUrl || githubObj?.url || DEFAULT_PROFILE.githubUrl;
-  const githubDisplay = githubUrl
-    ? githubUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-    : activeProfile.githubDisplay || DEFAULT_PROFILE.githubDisplay;
-
-  const linkedinObj = (activeProfile.socials || []).find((s) => s.id === 'linkedin' && s.url);
-  const linkedinUrl = activeProfile.linkedinUrl || linkedinObj?.url || '';
-  const linkedinDisplay = linkedinUrl
-    ? linkedinUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-    : '';
-
-  const instagramObj = (activeProfile.socials || []).find((s) => s.id === 'instagram' && s.url);
-  const instagramUrl = activeProfile.instagramUrl || instagramObj?.url || '';
-  const instagramHandle = instagramUrl
-    ? '@' + instagramUrl.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')
-    : '@fpratamaputra';
-
-  const displayLocation = tr(activeProfile.cityShort || activeProfile.location || t('cvModal.locationLine'));
-  const displayWhatsapp = formatWaDisplay(activeProfile.whatsappDisplay || activeProfile.whatsapp || DEFAULT_PROFILE.whatsappDisplay);
-  const displayEmail = activeProfile.email || DEFAULT_PROFILE.email;
-  const portfolioUrl = activeProfile.portfolioUrl || 'https://portofolio-faris-pratama-putra.vercel.app/';
-
   const rawEdu = String(activeProfile.educationSummary || activeProfile.education || '').trim();
   const isDefaultUdbEdu = !rawEdu || /^s1 teknik informatika\s*\(udb\)$/i.test(rawEdu);
-  const displayDegree = isDefaultUdbEdu ? t('cvModal.degree') : tr(rawEdu);
 
   useEffect(() => {
     if (!open || lang !== 'en') return;
@@ -170,6 +144,33 @@ export default function CvModal({ open, onClose, profile, experiences, projects,
     });
     ensureTranslations(batch);
   }, [open, lang, activeProfile, activeExperiences, activeProjects, activeSkills, isDefaultUdbEdu, rawEdu, ensureTranslations]);
+
+  if (!open) return null;
+
+  const githubObj = (activeProfile.socials || []).find((s) => s.id === 'github' && s.url);
+  const githubUrl = activeProfile.githubUrl || githubObj?.url || DEFAULT_PROFILE.githubUrl;
+  const githubDisplay = githubUrl
+    ? githubUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+    : activeProfile.githubDisplay || DEFAULT_PROFILE.githubDisplay;
+
+  const linkedinObj = (activeProfile.socials || []).find((s) => s.id === 'linkedin' && s.url);
+  const linkedinUrl = activeProfile.linkedinUrl || linkedinObj?.url || '';
+  const linkedinDisplay = linkedinUrl
+    ? linkedinUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+    : '';
+
+  const instagramObj = (activeProfile.socials || []).find((s) => s.id === 'instagram' && s.url);
+  const instagramUrl = activeProfile.instagramUrl || instagramObj?.url || '';
+  const instagramHandle = instagramUrl
+    ? '@' + instagramUrl.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')
+    : '@fpratamaputra';
+
+  const displayLocation = tr(activeProfile.cityShort || activeProfile.location || t('cvModal.locationLine'));
+  const displayWhatsapp = formatWaDisplay(activeProfile.whatsappDisplay || activeProfile.whatsapp || DEFAULT_PROFILE.whatsappDisplay);
+  const displayEmail = activeProfile.email || DEFAULT_PROFILE.email;
+  const portfolioUrl = activeProfile.portfolioUrl || 'https://portofolio-faris-pratama-putra.vercel.app/';
+
+  const displayDegree = isDefaultUdbEdu ? t('cvModal.degree') : tr(rawEdu);
 
   return (
     <div
