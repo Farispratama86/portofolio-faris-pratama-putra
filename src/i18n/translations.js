@@ -60,9 +60,9 @@ export const UI_TRANSLATIONS = {
     // Experience Section (#pengalaman)
     experience: {
       badge: 'Kronologi Benang Merah',
-      title: 'Pengalaman Kerja & Magang',
+      title: 'Pengalaman & Pelatihan',
       subtitle:
-        'Perjalanan karier, kontribusi nyata dalam pengembangan aplikasi web modern, riset Machine Learning, hingga troubleshooting infrastruktur TI & perangkat keras.',
+        'Riwayat kerja, magang, dan bootcamp di bidang analisis data, machine learning, pengembangan web, serta dukungan teknis TI.',
       verifiedCount: '{count} Pengalaman Terverifikasi',
       viewOfficialCert: 'Lihat Sertifikat Resmi ({category})',
       allCertificates: 'Semua Sertifikat',
@@ -340,9 +340,9 @@ export const UI_TRANSLATIONS = {
     // Experience Section (#pengalaman)
     experience: {
       badge: 'Red Thread Chronology',
-      title: 'Work & Internship Experience',
+      title: 'Experience & Training',
       subtitle:
-        'Career journey and hands-on contributions across modern web UI/UX engineering, Machine Learning research, and IT infrastructure & hardware troubleshooting.',
+        'Work, internship, and bootcamp history across data analysis, machine learning, web development, and IT technical support.',
       verifiedCount: '{count} Verified Experiences',
       viewOfficialCert: 'View Official Certificate ({category})',
       allCertificates: 'All Certificates',
