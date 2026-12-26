@@ -98,6 +98,7 @@ export const UI_TRANSLATIONS = {
       fallbackChip: 'Sertifikat',
       viewCertificate: 'Periksa Bukti & Zoom',
       verified: 'Terverifikasi',
+      attachmentsCount: '{count} lampiran',
     },
     // Skills Section (#keahlian)
     skills: {
@@ -192,6 +193,9 @@ export const UI_TRANSLATIONS = {
       goToSection: 'Buka di Menu Sertifikat',
       verifyCredential: 'Verifikasi Kredensial',
       close: 'Tutup',
+      prevSlide: 'Gambar sebelumnya',
+      nextSlide: 'Gambar berikutnya',
+      defaultSlideLabel: 'Halaman {index}',
     },
     socialModal: {
       closeAria: 'Tutup modal',
@@ -374,6 +378,7 @@ export const UI_TRANSLATIONS = {
       fallbackChip: 'Certificate',
       viewCertificate: 'Inspect Evidence & Zoom',
       verified: 'Verified',
+      attachmentsCount: '{count} pages',
     },
     // Skills Section (#keahlian)
     skills: {
@@ -468,6 +473,9 @@ export const UI_TRANSLATIONS = {
       goToSection: 'Go to Certifications',
       verifyCredential: 'Verify Credential',
       close: 'Close',
+      prevSlide: 'Previous image',
+      nextSlide: 'Next image',
+      defaultSlideLabel: 'Page {index}',
     },
     socialModal: {
       closeAria: 'Close modal',

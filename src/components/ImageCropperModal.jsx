@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Crop, Image as ImageIcon, Move, RotateCcw, Upload, ZoomIn } from 'lucide-react';
 
-export default function ImageCropperModal({ aspect = 16 / 9, initialLabel = '16:9 Proyek', onApply, onClose }) {
-  const [imageSrc, setImageSrc] = useState('');
+export default function ImageCropperModal({ aspect = 16 / 9, initialLabel = '16:9 Proyek', initialSrc = '', onApply, onClose }) {
+  const [imageSrc, setImageSrc] = useState(initialSrc || '');
   const [imgObj, setImgObj] = useState(null);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [ratioMode, setRatioMode] = useState(aspect === 16 / 9 ? '16:9' : '4:3');
+  const [loadError, setLoadError] = useState('');
   const canvasRef = useRef(null);
 
   // Output resolusi tinggi: 4:3 → 2000×1500, 16:9 → 1920×1080
@@ -51,9 +52,30 @@ export default function ImageCropperModal({ aspect = 16 / 9, initialLabel = '16:
     drawCanvas();
   }, [drawCanvas, ratioMode]);
 
+  useEffect(() => {
+    if (!initialSrc) return;
+    setLoadError('');
+    setImageSrc(initialSrc);
+    const img = new window.Image();
+    if (/^https?:\/\//i.test(initialSrc)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      setImgObj(img);
+      setZoom(1);
+      setOffset({ x: 0, y: 0 });
+    };
+    img.onerror = () => {
+      setImgObj(null);
+      setLoadError('Gambar tidak dapat dimuat ke kanvas crop (CORS). Silakan pilih ulang file dari perangkat.');
+    };
+    img.src = initialSrc;
+  }, [initialSrc]);
+
   const handleFileChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    setLoadError('');
     const reader = new FileReader();
     reader.onload = (ev) => {
       setImageSrc(ev.target.result);
@@ -179,6 +201,11 @@ export default function ImageCropperModal({ aspect = 16 / 9, initialLabel = '16:
                 <p className="text-xs text-slate-500 mt-1">
                   Foto akan otomatis dipotong sesuai rasio {ratioMode} dan dikonversi ke WebP sebelum diunggah ke Cloudinary.
                 </p>
+              </div>
+            )}
+            {loadError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950/85">
+                <p className="text-xs text-rose-400 font-semibold">{loadError}</p>
               </div>
             )}
           </div>

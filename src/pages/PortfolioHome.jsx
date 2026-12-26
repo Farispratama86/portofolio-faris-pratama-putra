@@ -17,6 +17,7 @@ import {
   Github,
   GraduationCap,
   Instagram,
+  Layers,
   Linkedin,
   Lock,
   Mail,
@@ -42,6 +43,7 @@ import {
   PROJECTS as FALLBACK_PROJECTS,
   getBadgeStyle,
   getCertificateCategoryStyle,
+  getCertificateImages,
   getSkillRatingLabel,
 } from '../data/portfolioData';
 import { fetchCertificates, fetchExperiences, fetchProfile, fetchProjects, fetchSkills } from '../services/api';
@@ -297,6 +299,10 @@ export default function PortfolioHome({ onNavigate }) {
       if (c.category) batch.push(c.category);
       if (c.issueDate) batch.push(c.issueDate);
       if (c.description) batch.push(c.description);
+      getCertificateImages(c).forEach((img) => {
+        if (img.label) batch.push(img.label);
+        if (img.caption) batch.push(img.caption);
+      });
     });
 
     skills.forEach((s) => {
@@ -1125,6 +1131,8 @@ export default function PortfolioHome({ onNavigate }) {
                 const certCategory = tr(cert.category || t('certificates.fallbackChip'));
                 const certDate = cert.issueDate ? tr(cert.issueDate) : t('certificates.fallbackChip');
                 const evidenceCode = `${t('certificates.evidencePrefix')}-${String(idx + 1).padStart(2, '0')}`;
+                const certImages = getCertificateImages(cert);
+                const coverUrl = certImages[0]?.url || cert.imageUrl || '';
 
                 return (
                   <article
@@ -1135,9 +1143,9 @@ export default function PortfolioHome({ onNavigate }) {
                     <div>
                       {/* Preview Utuh (object-contain) + Stempel Merah TERVERIFIKASI */}
                       <div className="aspect-[16/10] bg-[#0d0c0b] border-b border-subtle overflow-hidden relative flex items-center justify-center p-2.5">
-                        {cert.imageUrl ? (
+                        {coverUrl ? (
                           <img
-                            src={cert.imageUrl}
+                            src={coverUrl}
                             alt={certTitle}
                             className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300 rounded"
                           />
@@ -1153,6 +1161,14 @@ export default function PortfolioHome({ onNavigate }) {
                         <span className="absolute top-2.5 left-2.5 font-mono-code text-[10px] font-bold px-2 py-0.5 rounded bg-black/80 text-[#EDE6D6] border border-white/15">
                           {evidenceCode} · {certDate}
                         </span>
+
+                        {/* Indikator Multi-Gambar (hanya jika > 1 gambar) */}
+                        {certImages.length > 1 && (
+                          <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-2 py-0.5 rounded bg-black/85 text-amber-300 border border-amber-400/35">
+                            <Layers className="w-3 h-3" />
+                            <span>{t('certificates.attachmentsCount', { count: certImages.length })}</span>
+                          </span>
+                        )}
 
                         {/* Stempel Merah TERVERIFIKASI */}
                         <span className="rubber-stamp absolute bottom-2.5 right-2.5 px-2.5 py-0.5 text-[10px] font-bold rounded-sm -rotate-3 bg-black/75">

@@ -19,6 +19,7 @@ async function ensureCertificatesTable() {
         credential_url VARCHAR(500) DEFAULT '',
         image_url VARCHAR(500) DEFAULT '',
         image_public_id VARCHAR(255) DEFAULT '',
+        images_json LONGTEXT DEFAULT NULL,
         experience_id VARCHAR(100) DEFAULT NULL,
         description TEXT DEFAULT NULL,
         sort_order INT NOT NULL DEFAULT 0,
@@ -26,13 +27,78 @@ async function ensureCertificatesTable() {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       )
     `);
+
+    const [existingCols] = await pool.query('SHOW COLUMNS FROM certificates');
+    const existingSet = new Set(existingCols.map((c) => c.Field));
+    if (!existingSet.has('images_json')) {
+      await pool.query('ALTER TABLE certificates ADD COLUMN `images_json` LONGTEXT DEFAULT NULL');
+    }
+
     tableInitialized = true;
   } catch (err) {
     console.warn('ensureCertificatesTable warning:', err.message);
   }
 }
 
+function parseRawImages(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeImagesArray(rawImages, fallbackUrl = '', fallbackPublicId = '') {
+  const parsed = parseRawImages(rawImages);
+  const normalized = parsed
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        const url = item.trim();
+        return url
+          ? { url, publicId: '', label: '', caption: '', order: idx }
+          : null;
+      }
+      if (item && typeof item === 'object' && typeof item.url === 'string' && item.url.trim()) {
+        return {
+          url: item.url.trim(),
+          publicId: String(item.publicId || item.public_id || '').trim(),
+          label: String(item.label || '').trim().slice(0, 120),
+          caption: String(item.caption || '').trim().slice(0, 300),
+          order: Number.isFinite(Number(item.order)) ? Number(item.order) : idx,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx }));
+
+  if (normalized.length > 0) return normalized;
+
+  const cleanFallback = String(fallbackUrl || '').trim();
+  if (cleanFallback) {
+    return [
+      {
+        url: cleanFallback,
+        publicId: String(fallbackPublicId || '').trim(),
+        label: '',
+        caption: '',
+        order: 0,
+      },
+    ];
+  }
+
+  return [];
+}
+
 function normalizeCertificate(row) {
+  const images = normalizeImagesArray(row.images_json, row.image_url, row.image_public_id);
+  const cover = images[0] || null;
   return {
     id: row.id,
     title: row.title,
@@ -40,8 +106,10 @@ function normalizeCertificate(row) {
     category: row.category,
     issueDate: row.issue_date,
     credentialUrl: row.credential_url || '',
-    imageUrl: row.image_url || '',
-    imagePublicId: row.image_public_id || '',
+    imageUrl: cover ? cover.url : (row.image_url || ''),
+    imagePublicId: cover ? cover.publicId : (row.image_public_id || ''),
+    images,
+    imageUrls: images.map((img) => img.url),
     experienceId: row.experience_id || '',
     description: row.description || '',
     sortOrder: row.sort_order,
@@ -72,6 +140,7 @@ router.post('/', requireAdmin, async (req, res) => {
       credentialUrl = '',
       imageUrl = '',
       imagePublicId = '',
+      images: rawImages,
       experienceId = null,
       description = '',
       sortOrder = 0,
@@ -81,18 +150,24 @@ router.post('/', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'title dan issuer wajib diisi.' });
     }
 
+    const images = normalizeImagesArray(rawImages, imageUrl, imagePublicId);
+    const coverUrl = images[0]?.url || imageUrl || '';
+    const coverPublicId = images[0]?.publicId || imagePublicId || '';
+    const imagesJson = images.length > 0 ? JSON.stringify(images) : null;
+
     const [result] = await pool.query(
       `INSERT INTO certificates
-       (title, issuer, category, issue_date, credential_url, image_url, image_public_id, experience_id, description, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (title, issuer, category, issue_date, credential_url, image_url, image_public_id, images_json, experience_id, description, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         title,
         issuer,
         category,
         issueDate,
         credentialUrl,
-        imageUrl,
-        imagePublicId,
+        coverUrl,
+        coverPublicId,
+        imagesJson,
         experienceId || null,
         description,
         sortOrder,
@@ -120,10 +195,28 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const prev = existing[0];
     const body = req.body || {};
 
+    const prevImages = normalizeImagesArray(prev.images_json, prev.image_url, prev.image_public_id);
+    let nextImages;
+    if (Array.isArray(body.images)) {
+      nextImages = normalizeImagesArray(body.images);
+    } else if (body.imageUrl !== undefined || body.imagePublicId !== undefined) {
+      nextImages = normalizeImagesArray(
+        null,
+        body.imageUrl ?? prev.image_url,
+        body.imagePublicId ?? prev.image_public_id
+      );
+    } else {
+      nextImages = prevImages;
+    }
+
+    const nextCoverUrl = nextImages[0]?.url || (Array.isArray(body.images) ? '' : (body.imageUrl ?? prev.image_url ?? ''));
+    const nextCoverPublicId = nextImages[0]?.publicId || (Array.isArray(body.images) ? '' : (body.imagePublicId ?? prev.image_public_id ?? ''));
+    const nextImagesJson = nextImages.length > 0 ? JSON.stringify(nextImages) : null;
+
     await pool.query(
       `UPDATE certificates
        SET title = ?, issuer = ?, category = ?, issue_date = ?, credential_url = ?,
-           image_url = ?, image_public_id = ?, experience_id = ?, description = ?, sort_order = ?
+           image_url = ?, image_public_id = ?, images_json = ?, experience_id = ?, description = ?, sort_order = ?
        WHERE id = ?`,
       [
         body.title ?? prev.title,
@@ -131,14 +224,32 @@ router.put('/:id', requireAdmin, async (req, res) => {
         body.category ?? prev.category,
         body.issueDate ?? prev.issue_date,
         body.credentialUrl ?? prev.credential_url,
-        body.imageUrl ?? prev.image_url,
-        body.imagePublicId ?? prev.image_public_id,
+        nextCoverUrl,
+        nextCoverPublicId,
+        nextImagesJson,
         body.experienceId !== undefined ? (body.experienceId || null) : prev.experience_id,
         body.description ?? prev.description,
         body.sortOrder ?? prev.sort_order,
         id,
       ]
     );
+
+    // Hapus aset Cloudinary lama yang sudah dibuang dari galeri
+    if (Array.isArray(body.images)) {
+      const nextPublicIds = new Set(nextImages.map((img) => img.publicId).filter(Boolean));
+      const removedPublicIds = new Set();
+      prevImages.forEach((img) => {
+        if (img.publicId && !nextPublicIds.has(img.publicId)) {
+          removedPublicIds.add(img.publicId);
+        }
+      });
+      if (prev.image_public_id && !nextPublicIds.has(prev.image_public_id)) {
+        removedPublicIds.add(prev.image_public_id);
+      }
+      removedPublicIds.forEach((pid) => {
+        deleteFromCloudinary(pid).catch(() => {});
+      });
+    }
 
     const [rows] = await pool.query('SELECT * FROM certificates WHERE id = ?', [id]);
     return res.json({ data: normalizeCertificate(rows[0]) });
@@ -159,9 +270,13 @@ router.delete('/:id', requireAdmin, async (req, res) => {
     }
 
     const row = existing[0];
-    if (row.image_public_id) {
-      deleteFromCloudinary(row.image_public_id).catch(() => {});
-    }
+    const imgs = normalizeImagesArray(row.images_json, row.image_url, row.image_public_id);
+    const publicIdsToDelete = new Set(imgs.map((img) => img.publicId).filter(Boolean));
+    if (row.image_public_id) publicIdsToDelete.add(row.image_public_id);
+
+    publicIdsToDelete.forEach((pid) => {
+      deleteFromCloudinary(pid).catch(() => {});
+    });
 
     await pool.query('DELETE FROM certificates WHERE id = ?', [id]);
     return res.json({ deleted: true, id: Number(id) });

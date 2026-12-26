@@ -462,6 +462,53 @@ export function getCertificateCategoryStyle(category = '') {
   };
 }
 
+// Helper normalisasi galeri gambar sertifikat (backward-compatible untuk data lama 1 gambar)
+export function getCertificateImages(certificate) {
+  if (!certificate) return [];
+  const raw = Array.isArray(certificate.images)
+    ? certificate.images
+    : Array.isArray(certificate.imageUrls)
+    ? certificate.imageUrls
+    : [];
+
+  const normalized = raw
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        const url = item.trim();
+        return url ? { url, publicId: '', label: '', caption: '', order: idx } : null;
+      }
+      if (item && typeof item === 'object' && typeof item.url === 'string' && item.url.trim()) {
+        return {
+          url: item.url.trim(),
+          publicId: String(item.publicId || item.public_id || '').trim(),
+          label: String(item.label || '').trim(),
+          caption: String(item.caption || '').trim(),
+          order: Number.isFinite(Number(item.order)) ? Number(item.order) : idx,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx }));
+
+  if (normalized.length > 0) return normalized;
+
+  if (certificate.imageUrl && String(certificate.imageUrl).trim()) {
+    return [
+      {
+        url: String(certificate.imageUrl).trim(),
+        publicId: String(certificate.imagePublicId || '').trim(),
+        label: '',
+        caption: '',
+        order: 0,
+      },
+    ];
+  }
+
+  return [];
+}
+
 export const CERTIFICATES = [
   {
     id: 'vinix7-intern',

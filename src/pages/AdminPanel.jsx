@@ -5,6 +5,8 @@ import {
   Brain,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Crop,
   Edit3,
@@ -12,7 +14,9 @@ import {
   Eye,
   FileText,
   FolderKanban,
+  GripVertical,
   Image as ImageIcon,
+  Layers,
   LogIn,
   LogOut,
   Plus,
@@ -22,7 +26,9 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Star,
   Trash2,
+  Upload,
   User,
 } from 'lucide-react';
 import ImageCropperModal from '../components/ImageCropperModal';
@@ -36,6 +42,7 @@ import {
   PROFILE,
   getBadgeStyle,
   getCertificateCategoryStyle,
+  getCertificateImages,
   getSkillRatingLabel,
 } from '../data/portfolioData';
 import {
@@ -110,7 +117,10 @@ export default function AdminPanel({ onNavigate }) {
   const [certificates, setCertificates] = useState([]);
   const [skills, setSkills] = useState([]);
   const [toast, setToast] = useState('');
-  const [cropperTarget, setCropperTarget] = useState(null); // null | 'project' | 'profile' | 'certificate'
+  const [cropperTarget, setCropperTarget] = useState(null); // null | 'project' | 'profile' | 'certificate' | 'certificate-edit'
+  const [editingCertImgUid, setEditingCertImgUid] = useState(null);
+  const [dragCertImgIdx, setDragCertImgIdx] = useState(null);
+  const [certUploadStatus, setCertUploadStatus] = useState('');
   const [cvPreviewOpen, setCvPreviewOpen] = useState(false);
   const [previewCert, setPreviewCert] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
@@ -172,9 +182,7 @@ export default function AdminPanel({ onNavigate }) {
     credentialUrl: '',
     experienceId: '',
     description: '',
-    imageUrl: '',
-    imageBlob: null,
-    imageMeta: '',
+    images: [], // { uid, url, publicId, label, caption, blob, meta }
   });
 
   const [editingSkillId, setEditingSkillId] = useState(null);
@@ -591,8 +599,13 @@ export default function AdminPanel({ onNavigate }) {
     });
   };
 
+  const makeCertImgUid = () => `cert-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
   const resetCertForm = () => {
     setEditingCertId(null);
+    setEditingCertImgUid(null);
+    setDragCertImgIdx(null);
+    setCertUploadStatus('');
     setCertForm({
       title: '',
       issuer: '',
@@ -601,24 +614,112 @@ export default function AdminPanel({ onNavigate }) {
       credentialUrl: '',
       experienceId: '',
       description: '',
-      imageUrl: '',
-      imageBlob: null,
-      imageMeta: '',
+      images: [],
     });
+  };
+
+  const handleCertMultiFiles = async (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const readAsDataUrl = (file) =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target.result);
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+
+    const newItems = [];
+    for (const file of files) {
+      const dataUrl = await readAsDataUrl(file);
+      if (!dataUrl) continue;
+      const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim();
+      const approxKb = Math.max(1, Math.round(file.size / 1024));
+      newItems.push({
+        uid: makeCertImgUid(),
+        url: dataUrl,
+        publicId: '',
+        label: baseName.slice(0, 60),
+        caption: '',
+        blob: file,
+        meta: `Siap unggah (~${approxKb} KB)`,
+      });
+    }
+
+    if (newItems.length > 0) {
+      setCertForm((prev) => ({
+        ...prev,
+        images: [...prev.images, ...newItems],
+      }));
+      notify(`${newItems.length} gambar ditambahkan ke daftar lampiran sertifikat.`);
+    }
+  };
+
+  const moveCertImage = (fromIdx, toIdx) => {
+    setCertForm((prev) => {
+      if (toIdx < 0 || toIdx >= prev.images.length || fromIdx === toIdx) return prev;
+      const next = [...prev.images];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, images: next };
+    });
+  };
+
+  const setCertCoverImage = (idx) => {
+    if (idx <= 0) return;
+    moveCertImage(idx, 0);
+    notify('Gambar utama (Cover) diperbarui.');
+  };
+
+  const updateCertImageField = (uid, field, value) => {
+    setCertForm((prev) => ({
+      ...prev,
+      images: prev.images.map((item) => (item.uid === uid ? { ...item, [field]: value } : item)),
+    }));
+  };
+
+  const removeCertImage = (uid) => {
+    setCertForm((prev) => ({
+      ...prev,
+      images: prev.images.filter((item) => item.uid !== uid),
+    }));
   };
 
   const executeSaveCertificate = async () => {
     setLoading(true);
+    setCertUploadStatus('');
     try {
-      let imageUrl = certForm.imageUrl;
-      let imagePublicId = '';
+      const pendingUploads = certForm.images.filter((img) => Boolean(img.blob)).length;
+      let uploadedCount = 0;
+      const finalImages = [];
 
-      if (certForm.imageBlob) {
-        const up = await uploadCroppedImage(certForm.imageBlob, token, 'certificate');
-        imageUrl = up.url;
-        imagePublicId = up.publicId;
+      for (let i = 0; i < certForm.images.length; i += 1) {
+        const item = certForm.images[i];
+        let url = item.url;
+        let publicId = item.publicId || '';
+
+        if (item.blob) {
+          uploadedCount += 1;
+          setCertUploadStatus(`Mengunggah foto ${uploadedCount}/${pendingUploads}...`);
+          const up = await uploadCroppedImage(item.blob, token, 'certificate');
+          url = up.url;
+          publicId = up.publicId || '';
+        }
+
+        if (url) {
+          finalImages.push({
+            url,
+            publicId,
+            label: String(item.label || '').trim(),
+            caption: String(item.caption || '').trim(),
+            order: finalImages.length,
+          });
+        }
       }
 
+      setCertUploadStatus('Menyimpan ke database...');
       const payload = {
         title: certForm.title,
         issuer: certForm.issuer,
@@ -627,35 +728,38 @@ export default function AdminPanel({ onNavigate }) {
         credentialUrl: certForm.credentialUrl,
         experienceId: certForm.experienceId || null,
         description: certForm.description,
-        imageUrl,
-        imagePublicId: imagePublicId || undefined,
+        imageUrl: finalImages[0]?.url || '',
+        imagePublicId: finalImages[0]?.publicId || '',
+        images: finalImages,
       };
 
       if (editingCertId) {
         const updated = await updateCertificate(editingCertId, payload, token);
         setCertificates((prev) => prev.map((c) => (c.id === editingCertId ? updated : c)));
-        notify('Sertifikat berhasil diperbarui.');
+        notify(`Sertifikat diperbarui (${finalImages.length} lampiran).`);
       } else {
         const created = await createCertificate(payload, token);
         setCertificates((prev) => [created, ...prev]);
-        notify('Sertifikat baru berhasil ditambahkan!');
+        notify(`Sertifikat baru tersimpan (${finalImages.length} lampiran)!`);
       }
       resetCertForm();
     } catch (err) {
       handleActionError(err);
     } finally {
       setLoading(false);
+      setCertUploadStatus('');
       setPendingAction(null);
     }
   };
 
   const handleSaveCertificate = (e) => {
     e.preventDefault();
+    const imgCount = certForm.images.length;
     setPendingAction({
       type: editingCertId ? 'update' : 'create',
       entityLabel: 'Sertifikat',
       itemName: certForm.title,
-      itemSubtitle: `${certForm.issuer} · ${certForm.category}${certForm.issueDate ? ` (${certForm.issueDate})` : ''}`,
+      itemSubtitle: `${certForm.issuer} · ${certForm.category}${certForm.issueDate ? ` (${certForm.issueDate})` : ''} · ${imgCount} gambar`,
       onConfirm: executeSaveCertificate,
     });
   };
@@ -1778,30 +1882,190 @@ export default function AdminPanel({ onNavigate }) {
                 )}
               </div>
 
-              {/* Foto / Scan Sertifikat */}
-              <div className="space-y-2">
-                <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7]">Foto / Scan Sertifikat (Cloudinary)</label>
-                <div className="aspect-[16/10] rounded-xl overflow-hidden bg-[#100F0E] border border-dashed border-[#302A26] flex items-center justify-center relative">
-                  {certForm.imageUrl ? (
-                    <img src={certForm.imageUrl} alt="Preview Sertifikat" className="w-full h-full object-cover" />
+              {/* Multi-Foto / Galeri Scan Sertifikat */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7]">
+                    Foto / Lampiran Sertifikat (Cloudinary)
+                  </label>
+                  <span className="font-mono-code text-[11px] text-amber-300">
+                    {certForm.images.length} gambar
+                  </span>
+                </div>
+
+                {/* Preview Cover Utama */}
+                <div className="aspect-[16/10] rounded-xl overflow-hidden bg-[#100F0E] border border-dashed border-[#302A26] flex items-center justify-center relative p-1.5">
+                  {certForm.images[0]?.url ? (
+                    <>
+                      <img
+                        src={certForm.images[0].url}
+                        alt="Cover Sertifikat"
+                        className="w-full h-full object-contain rounded-lg"
+                      />
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#DC2626] text-white font-mono-code text-[10px] font-bold">
+                        <Star className="w-2.5 h-2.5 fill-current" />
+                        COVER
+                      </span>
+                      {certForm.images.length > 1 && (
+                        <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/80 text-[#EDE6D6] border border-white/15 font-mono-code text-[10px] font-bold">
+                          <Layers className="w-3 h-3 text-amber-400" />
+                          {certForm.images.length} lampiran
+                        </span>
+                      )}
+                    </>
                   ) : (
                     <div className="text-center p-4">
                       <Award className="w-8 h-8 text-amber-500/50 mx-auto mb-1" />
                       <p className="text-xs text-[#938878]">Belum ada foto sertifikat</p>
+                      <p className="text-[11px] text-[#6B6257] mt-0.5">
+                        Bisa unggah 1 atau beberapa halaman sekaligus (mis. sertifikat + Skill Report).
+                      </p>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-2">
+
+                {/* Tombol Multi-Upload & Tambah via Crop */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DC2626]/15 hover:bg-[#DC2626]/25 text-[#FCA5A5] border border-[#DC2626]/40 text-xs font-semibold transition-colors">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Multi-Upload Sekaligus</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleCertMultiFiles}
+                      className="hidden"
+                    />
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setCropperTarget('certificate')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold"
+                    onClick={() => {
+                      setEditingCertImgUid(null);
+                      setCropperTarget('certificate');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition-colors"
                   >
                     <Crop className="w-3.5 h-3.5" />
-                    <span>{certForm.imageUrl ? 'Ganti / Crop Foto Sertifikat' : 'Pilih & Crop Foto Sertifikat'}</span>
+                    <span>Tambah &amp; Crop</span>
                   </button>
-                  {certForm.imageMeta && <span className="text-[11px] text-emerald-400">{certForm.imageMeta}</span>}
                 </div>
+
+                {/* Daftar Thumbnail Galeri dengan Reorder, Cover, Label & Hapus */}
+                {certForm.images.length > 0 && (
+                  <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                    {certForm.images.map((item, idx) => {
+                      const isCover = idx === 0;
+                      return (
+                        <div
+                          key={item.uid}
+                          draggable
+                          onDragStart={() => setDragCertImgIdx(idx)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragCertImgIdx !== null && dragCertImgIdx !== idx) {
+                              moveCertImage(dragCertImgIdx, idx);
+                            }
+                            setDragCertImgIdx(null);
+                          }}
+                          onDragEnd={() => setDragCertImgIdx(null)}
+                          className={`rounded-xl border p-2.5 bg-[#100F0E] flex gap-2.5 items-start transition-colors ${
+                            isCover
+                              ? 'border-[#DC2626]/60'
+                              : dragCertImgIdx === idx
+                              ? 'border-amber-400/70 opacity-70'
+                              : 'border-[#302A26] hover:border-[#4A413B]'
+                          }`}
+                        >
+                          <div className="flex flex-col items-center justify-center text-[#6B6257] pt-1 cursor-grab shrink-0" title="Geser untuk mengubah urutan">
+                            <GripVertical className="w-3.5 h-3.5" />
+                            <span className="font-mono-code text-[10px] font-bold text-[#C2B8A7]">
+                              #{idx + 1}
+                            </span>
+                          </div>
+
+                          <div className="w-16 h-11 rounded-lg overflow-hidden bg-[#181615] border border-[#302A26] shrink-0 relative flex items-center justify-center">
+                            <img
+                              src={item.url}
+                              alt={item.label || `Halaman ${idx + 1}`}
+                              className="w-full h-full object-contain"
+                            />
+                            {isCover && (
+                              <span className="absolute bottom-0 inset-x-0 text-center bg-[#DC2626]/90 text-white font-mono-code text-[8px] font-bold leading-tight py-0.5">
+                                COVER
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <input
+                              type="text"
+                              value={item.label || ''}
+                              onChange={(e) => updateCertImageField(item.uid, 'label', e.target.value)}
+                              placeholder="Label (mis. Sertifikat, Skill Report SQL)"
+                              className="w-full px-2.5 py-1 rounded-lg bg-[#181615] border border-[#302A26] text-xs text-[#EDE6D6] placeholder:text-[#6B6257] focus:border-[#DC2626] outline-none"
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-[10px] font-mono-code text-emerald-400/90 truncate max-w-[140px]">
+                                {item.blob ? item.meta || 'Siap unggah' : 'Tersimpan di Cloudinary'}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {!isCover && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCertCoverImage(idx)}
+                                    title="Jadikan Cover Utama"
+                                    className="px-1.5 py-1 rounded border border-amber-500/30 hover:bg-amber-500/15 text-amber-300 text-[10px] font-mono-code inline-flex items-center gap-0.5"
+                                  >
+                                    <Star className="w-2.5 h-2.5" />
+                                    Cover
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveCertImage(idx, idx - 1)}
+                                  title="Geser Naik"
+                                  className="p-1 rounded border border-[#302A26] hover:border-[#DC2626] text-[#C2B8A7] disabled:opacity-30"
+                                >
+                                  <ChevronUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === certForm.images.length - 1}
+                                  onClick={() => moveCertImage(idx, idx + 1)}
+                                  title="Geser Turun"
+                                  className="p-1 rounded border border-[#302A26] hover:border-[#DC2626] text-[#C2B8A7] disabled:opacity-30"
+                                >
+                                  <ChevronDown className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingCertImgUid(item.uid);
+                                    setCropperTarget('certificate-edit');
+                                  }}
+                                  title="Crop Ulang Gambar Ini"
+                                  className="p-1 rounded border border-[#302A26] hover:border-amber-400 text-amber-300"
+                                >
+                                  <Crop className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeCertImage(item.uid)}
+                                  title="Hapus Gambar Ini"
+                                  className="p-1 rounded border border-rose-500/30 hover:bg-rose-500/15 text-rose-400"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1910,7 +2174,13 @@ export default function AdminPanel({ onNavigate }) {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-sm disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>{loading ? 'Menyimpan...' : editingCertId ? 'Simpan Perubahan' : 'Tambahkan Sertifikat'}</span>
+                <span>
+                  {loading
+                    ? certUploadStatus || 'Menyimpan...'
+                    : editingCertId
+                    ? 'Simpan Perubahan'
+                    : 'Tambahkan Sertifikat'}
+                </span>
               </button>
             </form>
 
@@ -1918,16 +2188,24 @@ export default function AdminPanel({ onNavigate }) {
             <div className="lg:col-span-7 space-y-4">
               {certificates.map((cert) => {
                 const linkedExp = experiences.find((x) => String(x.id) === String(cert.experienceId) || x.id === cert.experienceId);
+                const certImages = getCertificateImages(cert);
+                const coverUrl = certImages[0]?.url || cert.imageUrl || '';
                 return (
                   <article key={cert.id} className="bg-[#181615] border border-[#302A26] rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start">
-                    <div className="w-full sm:w-40 aspect-[16/10] rounded-xl overflow-hidden bg-[#100F0E]/90 border border-[#302A26] shrink-0 flex items-center justify-center p-1.5">
-                      {cert.imageUrl ? (
-                        <img src={cert.imageUrl} alt={cert.title} className="w-full h-full object-contain rounded-lg" />
+                    <div className="w-full sm:w-40 aspect-[16/10] rounded-xl overflow-hidden bg-[#100F0E]/90 border border-[#302A26] shrink-0 flex items-center justify-center p-1.5 relative">
+                      {coverUrl ? (
+                        <img src={coverUrl} alt={cert.title} className="w-full h-full object-contain rounded-lg" />
                       ) : (
                         <div className="text-center p-2">
                           <Award className="w-6 h-6 text-amber-500/50 mx-auto mb-1" />
                           <span className="text-[10px] text-[#938878] block">Preview Mockup</span>
                         </div>
+                      )}
+                      {certImages.length > 1 && (
+                        <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/85 text-[#EDE6D6] border border-white/15 font-mono-code text-[9px] font-bold">
+                          <Layers className="w-2.5 h-2.5 text-amber-400" />
+                          {certImages.length}
+                        </span>
                       )}
                     </div>
 
@@ -1962,6 +2240,16 @@ export default function AdminPanel({ onNavigate }) {
                             type="button"
                             onClick={() => {
                               setEditingCertId(cert.id);
+                              setEditingCertImgUid(null);
+                              const loadedImgs = getCertificateImages(cert).map((img, idx) => ({
+                                uid: `existing-${cert.id}-${idx}-${Date.now()}`,
+                                url: img.url,
+                                publicId: img.publicId || '',
+                                label: img.label || '',
+                                caption: img.caption || '',
+                                blob: null,
+                                meta: 'Tersimpan di Cloudinary',
+                              }));
                               setCertForm({
                                 title: cert.title,
                                 issuer: cert.issuer,
@@ -1970,9 +2258,7 @@ export default function AdminPanel({ onNavigate }) {
                                 credentialUrl: cert.credentialUrl || '',
                                 experienceId: cert.experienceId || '',
                                 description: cert.description || '',
-                                imageUrl: cert.imageUrl || '',
-                                imageBlob: null,
-                                imageMeta: cert.imageUrl ? 'Tersimpan di Cloudinary' : '',
+                                images: loadedImgs,
                               });
                             }}
                             className="p-1.5 rounded-lg border border-[#302A26] hover:border-[#DC2626] text-[#D6CEBF]"
@@ -2349,13 +2635,22 @@ export default function AdminPanel({ onNavigate }) {
 
       {cropperTarget && (
         <ImageCropperModal
-          aspect={cropperTarget === 'profile' ? 4 / 3 : cropperTarget === 'certificate' ? 4 / 3 : 16 / 9}
+          aspect={
+            cropperTarget === 'profile' || cropperTarget === 'certificate' || cropperTarget === 'certificate-edit'
+              ? 4 / 3
+              : 16 / 9
+          }
           initialLabel={
             cropperTarget === 'profile'
               ? '4:3 Profil'
-              : cropperTarget === 'certificate'
+              : cropperTarget === 'certificate' || cropperTarget === 'certificate-edit'
               ? 'Foto / Scan Sertifikat'
               : '16:9 Proyek'
+          }
+          initialSrc={
+            cropperTarget === 'certificate-edit' && editingCertImgUid
+              ? certForm.images.find((i) => i.uid === editingCertImgUid)?.url || ''
+              : ''
           }
           onApply={({ dataUrl, blob, width, height, approxKb }) => {
             if (cropperTarget === 'profile') {
@@ -2368,9 +2663,33 @@ export default function AdminPanel({ onNavigate }) {
             } else if (cropperTarget === 'certificate') {
               setCertForm((prev) => ({
                 ...prev,
-                imageUrl: dataUrl,
-                imageBlob: blob,
-                imageMeta: `${width}×${height} WebP (~${approxKb} KB)`,
+                images: [
+                  ...prev.images,
+                  {
+                    uid: makeCertImgUid(),
+                    url: dataUrl,
+                    publicId: '',
+                    label: '',
+                    caption: '',
+                    blob,
+                    meta: `${width}×${height} WebP (~${approxKb} KB)`,
+                  },
+                ],
+              }));
+            } else if (cropperTarget === 'certificate-edit' && editingCertImgUid) {
+              setCertForm((prev) => ({
+                ...prev,
+                images: prev.images.map((item) =>
+                  item.uid === editingCertImgUid
+                    ? {
+                        ...item,
+                        url: dataUrl,
+                        publicId: '',
+                        blob,
+                        meta: `${width}×${height} WebP (~${approxKb} KB)`,
+                      }
+                    : item
+                ),
               }));
             } else {
               setProjForm((prev) => ({
@@ -2381,9 +2700,13 @@ export default function AdminPanel({ onNavigate }) {
               }));
             }
             setCropperTarget(null);
+            setEditingCertImgUid(null);
             notify(`Foto siap diunggah (${width}×${height} WebP ~${approxKb} KB).`);
           }}
-          onClose={() => setCropperTarget(null)}
+          onClose={() => {
+            setCropperTarget(null);
+            setEditingCertImgUid(null);
+          }}
         />
       )}
 
