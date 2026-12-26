@@ -41,9 +41,13 @@ import {
   EXPERIENCES as FALLBACK_EXPERIENCES,
   PROFILE,
   PROJECTS as FALLBACK_PROJECTS,
+  extractCertificateKeyFromLocation,
+  findCertificateByKey,
   getBadgeStyle,
   getCertificateCategoryStyle,
   getCertificateImages,
+  getCertificateSharePath,
+  getCertificateShareUrl,
   getSkillRatingLabel,
 } from '../data/portfolioData';
 import { fetchCertificates, fetchExperiences, fetchProfile, fetchProjects, fetchSkills } from '../services/api';
@@ -172,6 +176,7 @@ export default function PortfolioHome({ onNavigate }) {
   const [cvOpen, setCvOpen] = useState(false);
   const [socialModalOpen, setSocialModalOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const deepLinkResolvedRef = useRef(false);
   const [formState, setFormState] = useState({
     name: '',
     topicIdx: 0,
@@ -363,6 +368,121 @@ export default function PortfolioHome({ onNavigate }) {
     setToast(msg);
     setTimeout(() => setToast(''), 2800);
   };
+
+  const openCertificateModal = (cert) => {
+    if (!cert) return;
+    setSelectedCertificate(cert);
+    try {
+      const sharePath = getCertificateSharePath(cert);
+      if (window.location.pathname !== sharePath) {
+        window.history.pushState({ certKey: sharePath }, '', sharePath);
+      }
+    } catch {
+      // ignore history errors
+    }
+  };
+
+  const closeCertificateModal = () => {
+    setSelectedCertificate(null);
+    try {
+      const currentKey = extractCertificateKeyFromLocation(window.location);
+      if (currentKey) {
+        window.history.pushState({}, '', '/#sertifikat');
+      }
+    } catch {
+      // ignore history errors
+    }
+  };
+
+  // Buka otomatis modal sertifikat dari Direct Link (/sertifikat/<slug> atau /?sertifikat=<slug>)
+  useEffect(() => {
+    if (dataSource === 'loading') return;
+    const key = extractCertificateKeyFromLocation(window.location);
+    if (!key) {
+      deepLinkResolvedRef.current = true;
+      return;
+    }
+    if (deepLinkResolvedRef.current) return;
+
+    const match = findCertificateByKey(certificates, key);
+    deepLinkResolvedRef.current = true;
+    if (match) {
+      setSelectedCertificate(match);
+      const el = document.getElementById('sertifikat');
+      if (el) {
+        window.setTimeout(() => el.scrollIntoView({ behavior: 'auto', block: 'start' }), 50);
+      }
+    }
+  }, [dataSource, certificates]);
+
+  // Sinkronisasi tombol Back / Forward browser terhadap modal sertifikat
+  useEffect(() => {
+    const onPopState = () => {
+      const key = extractCertificateKeyFromLocation(window.location);
+      if (!key) {
+        setSelectedCertificate(null);
+        return;
+      }
+      const match = findCertificateByKey(certificates, key);
+      if (match) setSelectedCertificate(match);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [certificates]);
+
+  // Sinkronisasi dynamic <title> dan Open Graph meta tag saat modal sertifikat dibuka/ditutup
+  useEffect(() => {
+    const defaultTitle = 'Faris Pratama Putra — Dossier // Web, ML & IoT Developer';
+    const defaultDesc =
+      'Portofolio Faris Pratama Putra — Data Analysis, Machine Learning, Web Development, IoT & IT Support.';
+
+    const setMetaTag = (attrName, attrValue, content) => {
+      let el = document.querySelector(`meta[${attrName}="${attrValue}"]`);
+      if (!content) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attrName, attrValue);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    if (selectedCertificate) {
+      const cover = getCertificateImages(selectedCertificate)[0]?.url || selectedCertificate.imageUrl || '';
+      const certTitle = `${selectedCertificate.title} — ${selectedCertificate.issuer} | Faris Pratama Putra`;
+      const certDesc = selectedCertificate.description
+        ? String(selectedCertificate.description).trim()
+        : `${selectedCertificate.category || 'Sertifikat'} · ${selectedCertificate.issuer}${selectedCertificate.issueDate ? ` (${selectedCertificate.issueDate})` : ''}`;
+      const certUrl = getCertificateShareUrl(selectedCertificate);
+
+      document.title = certTitle;
+      setMetaTag('name', 'description', certDesc);
+      setMetaTag('property', 'og:type', 'article');
+      setMetaTag('property', 'og:title', certTitle);
+      setMetaTag('property', 'og:description', certDesc);
+      setMetaTag('property', 'og:url', certUrl);
+      setMetaTag('property', 'og:image', cover);
+      setMetaTag('name', 'twitter:card', cover ? 'summary_large_image' : 'summary');
+      setMetaTag('name', 'twitter:title', certTitle);
+      setMetaTag('name', 'twitter:description', certDesc);
+      setMetaTag('name', 'twitter:image', cover);
+    } else {
+      document.title = defaultTitle;
+      setMetaTag('name', 'description', defaultDesc);
+      setMetaTag('property', 'og:type', 'website');
+      setMetaTag('property', 'og:title', defaultTitle);
+      setMetaTag('property', 'og:description', defaultDesc);
+      setMetaTag('property', 'og:url', window.location.origin);
+      setMetaTag('property', 'og:image', '');
+      setMetaTag('name', 'twitter:card', 'summary_large_image');
+      setMetaTag('name', 'twitter:title', defaultTitle);
+      setMetaTag('name', 'twitter:description', defaultDesc);
+      setMetaTag('name', 'twitter:image', '');
+    }
+  }, [selectedCertificate]);
 
   const hardSkills = useMemo(() => skills.filter((s) => s.category === 'hard'), [skills]);
   const softSkills = useMemo(() => skills.filter((s) => s.category === 'soft'), [skills]);
@@ -860,7 +980,7 @@ export default function PortfolioHome({ onNavigate }) {
                       <div className="pt-5 mt-5 border-t border-subtle flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => setSelectedCertificate(linkedCert)}
+                          onClick={() => openCertificateModal(linkedCert)}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg tone-amber border text-xs font-semibold transition-all hover:brightness-105 cursor-pointer"
                         >
                           <Award className="w-4 h-4 tone-amber-text" />
@@ -1137,7 +1257,7 @@ export default function PortfolioHome({ onNavigate }) {
                 return (
                   <article
                     key={cert.id}
-                    onClick={() => setSelectedCertificate(cert)}
+                    onClick={() => openCertificateModal(cert)}
                     className="surface-card rounded-xl overflow-hidden cursor-pointer flex flex-col justify-between group shadow-md hover:shadow-xl"
                   >
                     <div>
@@ -1707,7 +1827,8 @@ export default function PortfolioHome({ onNavigate }) {
       <ProjectModal project={selectedProject} onClose={() => setSelectedProject(null)} />
       <CertificateModal
         certificate={selectedCertificate}
-        onClose={() => setSelectedCertificate(null)}
+        onClose={closeCertificateModal}
+        onNotify={showToast}
       />
       <CvModal
         open={cvOpen}

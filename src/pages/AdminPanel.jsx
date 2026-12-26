@@ -17,6 +17,7 @@ import {
   GripVertical,
   Image as ImageIcon,
   Layers,
+  Link2,
   LogIn,
   LogOut,
   Plus,
@@ -43,6 +44,8 @@ import {
   getBadgeStyle,
   getCertificateCategoryStyle,
   getCertificateImages,
+  getCertificateSharePath,
+  getCertificateShareUrl,
   getSkillRatingLabel,
 } from '../data/portfolioData';
 import {
@@ -762,6 +765,28 @@ export default function AdminPanel({ onNavigate }) {
       itemSubtitle: `${certForm.issuer} · ${certForm.category}${certForm.issueDate ? ` (${certForm.issueDate})` : ''} · ${imgCount} gambar`,
       onConfirm: executeSaveCertificate,
     });
+  };
+
+  const copyCertShareLink = async (cert) => {
+    const shareUrl = getCertificateShareUrl(cert);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        notify(`Salin manual: ${shareUrl}`);
+        return;
+      }
+    }
+    notify('Link sertifikat berhasil disalin!');
   };
 
   const handleDeleteCert = (cert) => {
@@ -2230,6 +2255,14 @@ export default function AdminPanel({ onNavigate }) {
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
+                            onClick={() => copyCertShareLink(cert)}
+                            className="p-1.5 rounded-lg border border-[#302A26] hover:border-emerald-400 text-emerald-400"
+                            title={`Salin Link Langsung (${getCertificateSharePath(cert)})`}
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setPreviewCert(cert)}
                             className="p-1.5 rounded-lg border border-[#302A26] hover:border-amber-400 text-amber-300"
                             title="Pratinjau Sertifikat"
@@ -2742,6 +2775,7 @@ export default function AdminPanel({ onNavigate }) {
       <CertificateModal
         certificate={previewCert}
         onClose={() => setPreviewCert(null)}
+        onNotify={notify}
       />
 
       <ConfirmActionModal

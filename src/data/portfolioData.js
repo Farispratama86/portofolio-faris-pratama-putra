@@ -509,6 +509,110 @@ export function getCertificateImages(certificate) {
   return [];
 }
 
+export const PORTFOLIO_PUBLIC_ORIGIN = 'https://portofolio-farispratamaputra.my.id';
+
+export function slugifyText(input = '') {
+  return String(input || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 120);
+}
+
+export function buildCertificateSlug(title = '', issuer = '') {
+  const titleSlug = slugifyText(title);
+  const issuerSlug = slugifyText(issuer);
+  if (!titleSlug) return issuerSlug;
+  if (!issuerSlug) return titleSlug;
+
+  // Hindari pengulangan penerbit jika judul sudah mengandung nama penerbit
+  const firstIssuerToken = issuerSlug.split('-')[0];
+  if (titleSlug.includes(issuerSlug) || (firstIssuerToken && firstIssuerToken.length >= 4 && titleSlug.includes(firstIssuerToken))) {
+    return titleSlug;
+  }
+  return `${titleSlug}-${issuerSlug}`.slice(0, 140).replace(/-+$/g, '');
+}
+
+export function getCertificateSlug(certificate) {
+  if (!certificate) return '';
+  const explicit = slugifyText(certificate.slug || '');
+  if (explicit) return explicit;
+  const computed = buildCertificateSlug(certificate.title || '', certificate.issuer || '');
+  if (computed) return computed;
+  return certificate.id !== undefined && certificate.id !== null ? String(certificate.id) : '';
+}
+
+export function getCertificateSharePath(certificate) {
+  const slug = getCertificateSlug(certificate);
+  return slug ? `/sertifikat/${encodeURIComponent(slug)}` : '/#sertifikat';
+}
+
+export function getCertificateShareUrl(certificate) {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : PORTFOLIO_PUBLIC_ORIGIN;
+  return `${origin}${getCertificateSharePath(certificate)}`;
+}
+
+export function extractCertificateKeyFromLocation(loc) {
+  const target = loc || (typeof window !== 'undefined' ? window.location : null);
+  if (!target) return '';
+
+  const pathname = String(target.pathname || '');
+  const pathMatch = pathname.match(/^\/(?:sertifikat|certificate)\/([^/?#]+)\/?$/i);
+  if (pathMatch && pathMatch[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]).trim();
+    } catch {
+      return pathMatch[1].trim();
+    }
+  }
+
+  try {
+    const params = new URLSearchParams(target.search || '');
+    const fromQuery = params.get('sertifikat') || params.get('certificate') || params.get('cert') || '';
+    if (fromQuery.trim()) return fromQuery.trim();
+  } catch {
+    // ignore malformed search
+  }
+
+  return '';
+}
+
+export function findCertificateByKey(certificates = [], rawKey = '') {
+  const key = String(rawKey || '').trim().toLowerCase();
+  if (!key || !Array.isArray(certificates) || certificates.length === 0) return null;
+
+  // 1. Exact slug field match
+  const byExactSlug = certificates.find(
+    (c) => String(c?.slug || '').trim().toLowerCase() === key
+  );
+  if (byExactSlug) return byExactSlug;
+
+  // 2. Computed slug match (backward-compatible untuk data lama tanpa kolom slug)
+  const byComputedSlug = certificates.find(
+    (c) => getCertificateSlug(c).toLowerCase() === key
+  );
+  if (byComputedSlug) return byComputedSlug;
+
+  // 3. Exact ID match
+  const byId = certificates.find((c) => String(c?.id ?? '').toLowerCase() === key);
+  if (byId) return byId;
+
+  // 4. Trailing numeric ID fallback (mis. "...-12")
+  const trailingMatch = key.match(/-(\d+)$/);
+  if (trailingMatch) {
+    const byTrailingId = certificates.find((c) => String(c?.id ?? '') === trailingMatch[1]);
+    if (byTrailingId) return byTrailingId;
+  }
+
+  return null;
+}
+
 export const CERTIFICATES = [
   {
     id: 'vinix7-intern',

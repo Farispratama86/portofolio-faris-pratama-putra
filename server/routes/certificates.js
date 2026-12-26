@@ -14,6 +14,7 @@ async function ensureCertificatesTable() {
         id INT AUTO_INCREMENT PRIMARY KEY,
         title VARCHAR(200) NOT NULL,
         issuer VARCHAR(150) NOT NULL,
+        slug VARCHAR(255) DEFAULT NULL,
         category VARCHAR(80) NOT NULL DEFAULT 'Magang',
         issue_date VARCHAR(60) NOT NULL,
         credential_url VARCHAR(500) DEFAULT '',
@@ -33,11 +34,54 @@ async function ensureCertificatesTable() {
     if (!existingSet.has('images_json')) {
       await pool.query('ALTER TABLE certificates ADD COLUMN `images_json` LONGTEXT DEFAULT NULL');
     }
+    if (!existingSet.has('slug')) {
+      await pool.query('ALTER TABLE certificates ADD COLUMN `slug` VARCHAR(255) DEFAULT NULL');
+    }
 
     tableInitialized = true;
   } catch (err) {
     console.warn('ensureCertificatesTable warning:', err.message);
   }
+}
+
+export function slugifyText(input = '') {
+  return String(input || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 120);
+}
+
+export function buildCertificateSlug(title = '', issuer = '') {
+  const titleSlug = slugifyText(title);
+  const issuerSlug = slugifyText(issuer);
+  if (!titleSlug) return issuerSlug;
+  if (!issuerSlug) return titleSlug;
+  const firstIssuerToken = issuerSlug.split('-')[0];
+  if (titleSlug.includes(issuerSlug) || (firstIssuerToken && firstIssuerToken.length >= 4 && titleSlug.includes(firstIssuerToken))) {
+    return titleSlug;
+  }
+  return `${titleSlug}-${issuerSlug}`.slice(0, 140).replace(/-+$/g, '');
+}
+
+async function resolveUniqueSlug(baseSlug, excludeId = null) {
+  const cleaned = slugifyText(baseSlug) || 'sertifikat';
+  const [rows] = await pool.query('SELECT id, slug FROM certificates');
+  const taken = new Set(
+    rows
+      .filter((r) => excludeId === null || String(r.id) !== String(excludeId))
+      .map((r) => String(r.slug || '').toLowerCase())
+      .filter(Boolean)
+  );
+  if (!taken.has(cleaned)) return cleaned;
+  let counter = 2;
+  while (taken.has(`${cleaned}-${counter}`)) {
+    counter += 1;
+  }
+  return `${cleaned}-${counter}`;
 }
 
 function parseRawImages(raw) {
@@ -96,11 +140,13 @@ function normalizeImagesArray(rawImages, fallbackUrl = '', fallbackPublicId = ''
   return [];
 }
 
-function normalizeCertificate(row) {
+export function normalizeCertificate(row) {
   const images = normalizeImagesArray(row.images_json, row.image_url, row.image_public_id);
   const cover = images[0] || null;
+  const computedSlug = slugifyText(row.slug || '') || buildCertificateSlug(row.title, row.issuer) || String(row.id);
   return {
     id: row.id,
+    slug: computedSlug,
     title: row.title,
     issuer: row.issuer,
     category: row.category,
@@ -116,6 +162,28 @@ function normalizeCertificate(row) {
   };
 }
 
+export async function findCertificateRecordByKey(rawKey = '') {
+  await ensureCertificatesTable();
+  const key = String(rawKey || '').trim().toLowerCase();
+  if (!key) return null;
+
+  const [rows] = await pool.query('SELECT * FROM certificates ORDER BY sort_order ASC, id DESC');
+  const list = rows.map(normalizeCertificate);
+
+  const exactSlug = list.find((c) => String(c.slug || '').toLowerCase() === key);
+  if (exactSlug) return exactSlug;
+
+  const byId = list.find((c) => String(c.id) === key);
+  if (byId) return byId;
+
+  const trailingMatch = key.match(/-(\d+)$/);
+  if (trailingMatch) {
+    const byTrailing = list.find((c) => String(c.id) === trailingMatch[1]);
+    if (byTrailing) return byTrailing;
+  }
+  return null;
+}
+
 // Publik: ambil semua sertifikat
 router.get('/', async (_req, res) => {
   try {
@@ -128,6 +196,20 @@ router.get('/', async (_req, res) => {
   }
 });
 
+// Publik: ambil satu sertifikat berdasarkan slug atau id
+router.get('/:key', async (req, res) => {
+  try {
+    const cert = await findCertificateRecordByKey(req.params.key);
+    if (!cert) {
+      return res.status(404).json({ error: 'Sertifikat tidak ditemukan.' });
+    }
+    return res.json({ data: cert });
+  } catch (err) {
+    console.error('GET /certificates/:key error:', err);
+    return res.status(500).json({ error: 'Gagal mengambil detail sertifikat.' });
+  }
+});
+
 // Admin: tambah sertifikat baru
 router.post('/', requireAdmin, async (req, res) => {
   try {
@@ -135,6 +217,7 @@ router.post('/', requireAdmin, async (req, res) => {
     const {
       title,
       issuer,
+      slug: rawSlug = '',
       category = 'Magang',
       issueDate = '',
       credentialUrl = '',
@@ -150,6 +233,8 @@ router.post('/', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'title dan issuer wajib diisi.' });
     }
 
+    const baseSlug = slugifyText(rawSlug) || buildCertificateSlug(title, issuer);
+    const uniqueSlug = await resolveUniqueSlug(baseSlug);
     const images = normalizeImagesArray(rawImages, imageUrl, imagePublicId);
     const coverUrl = images[0]?.url || imageUrl || '';
     const coverPublicId = images[0]?.publicId || imagePublicId || '';
@@ -157,11 +242,12 @@ router.post('/', requireAdmin, async (req, res) => {
 
     const [result] = await pool.query(
       `INSERT INTO certificates
-       (title, issuer, category, issue_date, credential_url, image_url, image_public_id, images_json, experience_id, description, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (title, issuer, slug, category, issue_date, credential_url, image_url, image_public_id, images_json, experience_id, description, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         title,
         issuer,
+        uniqueSlug,
         category,
         issueDate,
         credentialUrl,
@@ -213,14 +299,23 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const nextCoverPublicId = nextImages[0]?.publicId || (Array.isArray(body.images) ? '' : (body.imagePublicId ?? prev.image_public_id ?? ''));
     const nextImagesJson = nextImages.length > 0 ? JSON.stringify(nextImages) : null;
 
+    const nextTitle = body.title ?? prev.title;
+    const nextIssuer = body.issuer ?? prev.issuer;
+    const baseSlug =
+      body.slug !== undefined && String(body.slug).trim()
+        ? slugifyText(body.slug)
+        : (prev.slug || buildCertificateSlug(nextTitle, nextIssuer));
+    const uniqueSlug = await resolveUniqueSlug(baseSlug, id);
+
     await pool.query(
       `UPDATE certificates
-       SET title = ?, issuer = ?, category = ?, issue_date = ?, credential_url = ?,
+       SET title = ?, issuer = ?, slug = ?, category = ?, issue_date = ?, credential_url = ?,
            image_url = ?, image_public_id = ?, images_json = ?, experience_id = ?, description = ?, sort_order = ?
        WHERE id = ?`,
       [
-        body.title ?? prev.title,
-        body.issuer ?? prev.issuer,
+        nextTitle,
+        nextIssuer,
+        uniqueSlug,
         body.category ?? prev.category,
         body.issueDate ?? prev.issue_date,
         body.credentialUrl ?? prev.credential_url,

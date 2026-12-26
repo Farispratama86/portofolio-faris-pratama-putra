@@ -3,9 +3,11 @@ import {
   Award,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   ExternalLink,
   Layers,
   Sparkles,
@@ -13,13 +15,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getCertificateCategoryStyle, getCertificateImages } from '../data/portfolioData';
+import { getCertificateCategoryStyle, getCertificateImages, getCertificateShareUrl } from '../data/portfolioData';
 import { useLanguage } from '../context/LanguageContext';
 
-export default function CertificateModal({ certificate, onClose, onNavigateToSection }) {
+export default function CertificateModal({ certificate, onClose, onNavigateToSection, onNotify }) {
   const { t, tr } = useLanguage();
   const [zoomed, setZoomed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [linkCopied, setLinkCopied] = useState(false);
   const pointerStartXRef = useRef(null);
   const dragMovedRef = useRef(false);
   const thumbRefs = useRef([]);
@@ -30,6 +33,7 @@ export default function CertificateModal({ certificate, onClose, onNavigateToSec
   useEffect(() => {
     setZoomed(false);
     setActiveIndex(0);
+    setLinkCopied(false);
   }, [certificate]);
 
   useEffect(() => {
@@ -110,6 +114,30 @@ export default function CertificateModal({ certificate, onClose, onNavigateToSec
       return;
     }
     setZoomed(true);
+  };
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = getCertificateShareUrl(certificate);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        if (onNotify) onNotify(t('certificateModal.linkCopyFailed'));
+        return;
+      }
+    }
+    setLinkCopied(true);
+    if (onNotify) onNotify(t('certificateModal.linkCopiedToast'));
+    window.setTimeout(() => setLinkCopied(false), 2400);
   };
 
   const handleScrollToCertificates = () => {
@@ -439,7 +467,20 @@ export default function CertificateModal({ certificate, onClose, onNavigateToSec
             <span>{t('certificateModal.goToSection')} &darr;</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              title={getCertificateShareUrl(certificate)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                linkCopied
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                  : 'border-subtle hover:border-[var(--border-accent)] hover:text-accent'
+              }`}
+            >
+              {linkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{linkCopied ? t('certificateModal.linkCopied') : t('certificateModal.copyLink')}</span>
+            </button>
             {certificate.credentialUrl && (
               <a
                 href={certificate.credentialUrl}

@@ -8,6 +8,17 @@
       "destination": "/api/index.js"
     },
     {
+      "source": "/sertifikat/:key",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|Slackbot|Discordbot|TelegramBot|Embedly|Iframely|Pinterest|SkypeUriPreview|Upwork).*"
+        }
+      ],
+      "destination": "/api/og/certificate/:key"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
