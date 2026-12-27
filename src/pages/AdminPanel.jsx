@@ -1322,7 +1322,7 @@ export default function AdminPanel({ onNavigate }) {
             </div>
 
             <div className="lg:col-span-7 bg-[#181615] border border-[#302A26] rounded-2xl p-5 space-y-4">
-              <h2 className="font-serif-editorial text-xl text-[#EDE6D6]">Bio &amp; Tautan Media Sosial</h2>
+              <h2 className="font-serif-editorial text-xl text-[#EDE6D6]">Bio &amp; Detail Kartu Identitas</h2>
               <div>
                 <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">Peran / Tagline Hero</label>
                 <input
@@ -1399,70 +1399,22 @@ export default function AdminPanel({ onNavigate }) {
                 </div>
               </div>
 
-              {/* Tautan Kontak & Media Sosial */}
-              <div className="pt-2 border-t border-[#302A26] space-y-3">
-                <p className="font-mono-code text-xs font-bold uppercase tracking-wider text-[#EF4444]">Tautan Kontak &amp; Media Sosial</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">Email</label>
-                    <input
-                      type="email"
-                      value={profileForm.email}
-                      onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
-                      placeholder="farispakez1209@gmail.com"
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
+              {/* Pengelolaan Media Sosial dipusatkan di tab Media Sosial */}
+              <div className="pt-2 border-t border-[#302A26]">
+                <div className="rounded-xl bg-[#100F0E] border border-[#302A26] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs text-[#C2B8A7]">
+                    <Share2 className="w-4 h-4 text-[#EF4444] shrink-0" />
+                    <span>
+                      Tautan Email, WhatsApp, dan Media Sosial kini dikelola terpusat di tab <strong className="text-[#EDE6D6]">Media Sosial</strong>.
+                    </span>
                   </div>
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">Nomor WhatsApp</label>
-                    <input
-                      type="text"
-                      value={profileForm.whatsapp}
-                      onChange={(e) => setProfileForm({ ...profileForm, whatsapp: e.target.value })}
-                      placeholder="6281219534692"
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">GitHub URL</label>
-                    <input
-                      type="url"
-                      value={profileForm.githubUrl}
-                      onChange={(e) => setProfileForm({ ...profileForm, githubUrl: e.target.value })}
-                      placeholder="https://github.com/..."
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">LinkedIn URL</label>
-                    <input
-                      type="url"
-                      value={profileForm.linkedinUrl}
-                      onChange={(e) => setProfileForm({ ...profileForm, linkedinUrl: e.target.value })}
-                      placeholder="https://linkedin.com/in/..."
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">Instagram URL</label>
-                    <input
-                      type="url"
-                      value={profileForm.instagramUrl}
-                      onChange={(e) => setProfileForm({ ...profileForm, instagramUrl: e.target.value })}
-                      placeholder="https://instagram.com/..."
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">TikTok URL</label>
-                    <input
-                      type="url"
-                      value={profileForm.tiktokUrl}
-                      onChange={(e) => setProfileForm({ ...profileForm, tiktokUrl: e.target.value })}
-                      placeholder="https://tiktok.com/@..."
-                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('socials')}
+                    className="px-3 py-1.5 rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 hover:bg-[#DC2626]/20 text-[#FCA5A5] font-mono-code text-xs font-semibold shrink-0 transition-colors"
+                  >
+                    Kelola Media Sosial &rarr;
+                  </button>
                 </div>
               </div>
               <button
