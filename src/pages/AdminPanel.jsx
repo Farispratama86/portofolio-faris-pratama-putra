@@ -12,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   FolderKanban,
   GripVertical,
@@ -24,6 +25,7 @@ import {
   Printer,
   Save,
   Server,
+  Share2,
   ShieldCheck,
   Sliders,
   Sparkles,
@@ -36,6 +38,11 @@ import ImageCropperModal from '../components/ImageCropperModal';
 import CvModal from '../components/CvModal';
 import CertificateModal from '../components/CertificateModal';
 import ConfirmActionModal from '../components/ConfirmActionModal';
+import SocialPlatformIcon, {
+  SOCIAL_PLATFORM_OPTIONS,
+  detectPlatformFromUrl,
+  getPlatformMeta,
+} from '../components/SocialPlatformIcon';
 import {
   CERTIFICATES as FALLBACK_CERTIFICATES,
   DEFAULT_SKILLS,
@@ -53,22 +60,27 @@ import {
   createExperience,
   createProject,
   createSkill,
+  createSocialLink,
   deleteCertificate,
   deleteExperience,
   deleteProject,
   deleteSkill,
+  deleteSocialLink,
   fetchCertificates,
   fetchExperiences,
   fetchProfile,
   fetchProjects,
   fetchSkills,
+  fetchSocialLinks,
   getApiBaseUrl,
   loginAdmin,
+  reorderSocialLinks,
   updateCertificate,
   updateExperience,
   updateProfile,
   updateProject,
   updateSkill,
+  updateSocialLink,
   uploadCroppedImage,
   verifyAdminToken,
 } from '../services/api';
@@ -119,6 +131,7 @@ export default function AdminPanel({ onNavigate }) {
   const [experiences, setExperiences] = useState([]);
   const [certificates, setCertificates] = useState([]);
   const [skills, setSkills] = useState([]);
+  const [socialLinks, setSocialLinks] = useState([]);
   const [toast, setToast] = useState('');
   const [cropperTarget, setCropperTarget] = useState(null); // null | 'project' | 'profile' | 'certificate' | 'certificate-edit'
   const [editingCertImgUid, setEditingCertImgUid] = useState(null);
@@ -198,6 +211,19 @@ export default function AdminPanel({ onNavigate }) {
     sortOrder: 0,
   });
 
+  const [editingSocialId, setEditingSocialId] = useState(null);
+  const [socialForm, setSocialForm] = useState({
+    platformKey: 'upwork',
+    label: 'Upwork',
+    handle: '',
+    badge: 'Freelance',
+    description: 'Profil freelancer, portofolio proyek & kontrak kerja jarak jauh',
+    url: '',
+    ctaLabel: 'Buka Upwork',
+    customIconUrl: '',
+    isActive: true,
+  });
+
   const notify = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3200);
@@ -248,17 +274,19 @@ export default function AdminPanel({ onNavigate }) {
         return;
       }
 
-      const [p, e, c, s, prof] = await Promise.all([
+      const [p, e, c, s, prof, soc] = await Promise.all([
         fetchProjects(),
         fetchExperiences(),
         fetchCertificates().catch(() => []),
         fetchSkills().catch(() => []),
         fetchProfile().catch(() => ({})),
+        fetchSocialLinks().catch(() => []),
       ]);
       setProjects(p);
       setExperiences(e);
       setCertificates(c.length ? c : FALLBACK_CERTIFICATES);
       setSkills(s.length ? s : DEFAULT_SKILLS);
+      setSocialLinks(soc);
       if (prof) {
         setProfileForm((prev) => ({
           ...prev,
@@ -900,6 +928,149 @@ export default function AdminPanel({ onNavigate }) {
     });
   };
 
+  const resetSocialForm = () => {
+    setEditingSocialId(null);
+    setSocialForm({
+      platformKey: 'upwork',
+      label: 'Upwork',
+      handle: '',
+      badge: 'Freelance',
+      description: 'Profil freelancer, portofolio proyek & kontrak kerja jarak jauh',
+      url: '',
+      ctaLabel: 'Buka Upwork',
+      customIconUrl: '',
+      isActive: true,
+    });
+  };
+
+  const handleSocialPlatformChange = (nextKey) => {
+    const meta = getPlatformMeta(nextKey, '');
+    setSocialForm((prev) => ({
+      ...prev,
+      platformKey: nextKey,
+      label: meta.name,
+      badge: meta.defaultBadge,
+      ctaLabel: meta.defaultCta,
+      description: meta.defaultDesc || prev.description,
+    }));
+  };
+
+  const handleSocialUrlChange = (nextUrl) => {
+    const detected = detectPlatformFromUrl(nextUrl);
+    setSocialForm((prev) => {
+      if (!detected || detected === prev.platformKey) {
+        return { ...prev, url: nextUrl };
+      }
+      const prevMeta = getPlatformMeta(prev.platformKey, prev.url);
+      const nextMeta = getPlatformMeta(detected, nextUrl);
+      const shouldAutoFill = (val, oldDefault) => !val || !val.trim() || val === oldDefault;
+      return {
+        ...prev,
+        url: nextUrl,
+        platformKey: detected,
+        label: shouldAutoFill(prev.label, prevMeta.name) ? nextMeta.name : prev.label,
+        badge: shouldAutoFill(prev.badge, prevMeta.defaultBadge) ? nextMeta.defaultBadge : prev.badge,
+        ctaLabel: shouldAutoFill(prev.ctaLabel, prevMeta.defaultCta) ? nextMeta.defaultCta : prev.ctaLabel,
+        description: shouldAutoFill(prev.description, prevMeta.defaultDesc) ? nextMeta.defaultDesc : prev.description,
+      };
+    });
+  };
+
+  const executeSaveSocialLink = async () => {
+    setLoading(true);
+    try {
+      const meta = getPlatformMeta(socialForm.platformKey, socialForm.url);
+      const payload = {
+        platformKey: socialForm.platformKey || meta.key || 'custom',
+        label: String(socialForm.label || '').trim() || meta.name,
+        handle: String(socialForm.handle || '').trim(),
+        badge: String(socialForm.badge || '').trim(),
+        description: String(socialForm.description || '').trim(),
+        url: String(socialForm.url || '').trim(),
+        ctaLabel: String(socialForm.ctaLabel || '').trim() || meta.defaultCta,
+        customIconUrl: String(socialForm.customIconUrl || '').trim(),
+        isActive: socialForm.isActive !== false,
+      };
+
+      if (editingSocialId) {
+        const updated = await updateSocialLink(editingSocialId, payload, token);
+        setSocialLinks((prev) => prev.map((x) => (x.id === editingSocialId ? updated : x)));
+        notify(`Saluran "${updated.label}" diperbarui!`);
+      } else {
+        const created = await createSocialLink(payload, token);
+        setSocialLinks((prev) => [...prev, created]);
+        notify(`Saluran "${created.label}" berhasil ditambahkan!`);
+      }
+      resetSocialForm();
+    } catch (err) {
+      handleActionError(err);
+    } finally {
+      setLoading(false);
+      setPendingAction(null);
+    }
+  };
+
+  const handleSaveSocialLink = (e) => {
+    e.preventDefault();
+    setPendingAction({
+      type: editingSocialId ? 'update' : 'create',
+      entityLabel: 'Saluran Media Sosial',
+      itemName: socialForm.label || getPlatformMeta(socialForm.platformKey, socialForm.url).name,
+      itemSubtitle: `${socialForm.url}${socialForm.isActive ? ' · Aktif' : ' · Tersembunyi'}`,
+      onConfirm: executeSaveSocialLink,
+    });
+  };
+
+  const handleToggleSocialActive = async (item) => {
+    try {
+      const updated = await updateSocialLink(item.id, { isActive: !item.isActive }, token);
+      setSocialLinks((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
+      notify(updated.isActive ? `"${updated.label}" ditampilkan.` : `"${updated.label}" disembunyikan.`);
+    } catch (err) {
+      handleActionError(err);
+    }
+  };
+
+  const handleMoveSocial = async (idx, dir) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= socialLinks.length) return;
+    const next = [...socialLinks];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    setSocialLinks(next);
+    try {
+      const persisted = await reorderSocialLinks(next.map((x) => x.id), token);
+      if (persisted.length) setSocialLinks(persisted);
+      notify('Urutan saluran diperbarui.');
+    } catch (err) {
+      handleActionError(err);
+      loadAll();
+    }
+  };
+
+  const handleDeleteSocial = (item) => {
+    setPendingAction({
+      type: 'delete',
+      entityLabel: 'Saluran Media Sosial',
+      itemName: item.label,
+      itemSubtitle: item.url,
+      onConfirm: async () => {
+        setLoading(true);
+        try {
+          await deleteSocialLink(item.id, token);
+          setSocialLinks((prev) => prev.filter((x) => x.id !== item.id));
+          if (editingSocialId === item.id) resetSocialForm();
+          notify('Saluran dihapus.');
+        } catch (err) {
+          handleActionError(err);
+        } finally {
+          setLoading(false);
+          setPendingAction(null);
+        }
+      },
+    });
+  };
+
   if (!token) {
     return (
       <div className="min-h-screen bg-[#100F0E] text-[#EDE6D6] flex items-center justify-center p-4 relative overflow-hidden">
@@ -1069,6 +1240,16 @@ export default function AdminPanel({ onNavigate }) {
           >
             <User className="w-4 h-4" />
             <span>Profil &amp; Foto</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('socials')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
+              activeTab === 'socials' ? 'bg-[#DC2626] text-white' : 'text-[#C2B8A7] hover:text-[#EDE6D6]'
+            }`}
+          >
+            <Share2 className="w-4 h-4" />
+            <span>Media Sosial ({socialLinks.length})</span>
           </button>
           <button
             type="button"
@@ -2664,6 +2845,308 @@ export default function AdminPanel({ onNavigate }) {
             </div>
           </div>
         )}
+
+        {/* SOCIAL LINKS TAB */}
+        {activeTab === 'socials' && (() => {
+          const previewMeta = getPlatformMeta(socialForm.platformKey, socialForm.url);
+          const detectedKey = detectPlatformFromUrl(socialForm.url);
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <form onSubmit={handleSaveSocialLink} className="lg:col-span-5 bg-[#181615] border border-[#302A26] rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-serif-editorial text-xl text-[#EDE6D6]">
+                    {editingSocialId ? 'Edit Saluran Media Sosial' : 'Tambah Saluran Baru'}
+                  </h2>
+                  {editingSocialId && (
+                    <button type="button" onClick={resetSocialForm} className="text-xs text-[#C2B8A7] hover:text-[#EF4444]">
+                      Batal Edit
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Preview Logo Otomatis */}
+                <div className="rounded-xl bg-[#100F0E] border border-[#302A26] p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${previewMeta.toneClass}`}>
+                      <SocialPlatformIcon
+                        platformKey={socialForm.platformKey}
+                        url={socialForm.url}
+                        customIconUrl={socialForm.customIconUrl}
+                        className="w-5 h-5"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-[#EDE6D6] truncate">
+                        {socialForm.label || previewMeta.name}
+                      </p>
+                      <p className="text-[11px] font-mono-code text-[#C2B8A7] truncate">
+                        {socialForm.handle || (detectedKey ? `Terdeteksi otomatis: ${previewMeta.name}` : previewMeta.defaultCta)}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-[#1C1917] border border-[#302A26] text-amber-300 shrink-0">
+                    {socialForm.badge || previewMeta.defaultBadge}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      Platform (Auto-Icon) *
+                    </label>
+                    <select
+                      value={socialForm.platformKey}
+                      onChange={(e) => handleSocialPlatformChange(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    >
+                      {SOCIAL_PLATFORM_OPTIONS.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      Nama Tampil (Label) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={socialForm.label}
+                      onChange={(e) => setSocialForm({ ...socialForm, label: e.target.value })}
+                      placeholder="Contoh: Upwork"
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                    URL Tujuan / Kontak *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={socialForm.url}
+                    onChange={(e) => handleSocialUrlChange(e.target.value)}
+                    placeholder={previewMeta.urlPlaceholder}
+                    className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                  />
+                  <p className="text-[11px] text-[#938878] mt-1">
+                    Tempel URL (mis. <code className="text-[#C2B8A7]">upwork.com</code>, <code className="text-[#C2B8A7]">fiverr.com</code>, <code className="text-[#C2B8A7]">linkedin.com</code>) dan logo + saran tombol akan terdeteksi otomatis.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      Handle / Username / Nomor
+                    </label>
+                    <input
+                      type="text"
+                      value={socialForm.handle}
+                      onChange={(e) => setSocialForm({ ...socialForm, handle: e.target.value })}
+                      placeholder="Contoh: Faris Pratama P."
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      Badge Kanan Atas
+                    </label>
+                    <input
+                      type="text"
+                      value={socialForm.badge}
+                      onChange={(e) => setSocialForm({ ...socialForm, badge: e.target.value })}
+                      placeholder="Contoh: Freelance"
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      Teks Tombol Aksi (CTA)
+                    </label>
+                    <input
+                      type="text"
+                      value={socialForm.ctaLabel}
+                      onChange={(e) => setSocialForm({ ...socialForm, ctaLabel: e.target.value })}
+                      placeholder="Contoh: Buka Upwork"
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                      URL Ikon Kustom (Opsional)
+                    </label>
+                    <input
+                      type="url"
+                      value={socialForm.customIconUrl}
+                      onChange={(e) => setSocialForm({ ...socialForm, customIconUrl: e.target.value })}
+                      placeholder="https://... (kosongkan untuk auto-icon)"
+                      className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm focus:border-[#DC2626] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-mono-code text-xs font-semibold text-[#C2B8A7] mb-1">
+                    Deskripsi Singkat
+                  </label>
+                  <textarea
+                    rows="2"
+                    value={socialForm.description}
+                    onChange={(e) => setSocialForm({ ...socialForm, description: e.target.value })}
+                    placeholder="Deskripsi singkat tentang saluran ini..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#100F0E] border border-[#302A26] text-sm resize-none focus:border-[#DC2626] outline-none"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 text-xs font-mono-code text-[#EDE6D6] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={socialForm.isActive}
+                    onChange={(e) => setSocialForm({ ...socialForm, isActive: e.target.checked })}
+                    className="w-4 h-4 accent-[#DC2626] rounded"
+                  />
+                  <span>Tampilkan saluran ini di modal publik &quot;Media Sosial&quot;</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-sm disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{loading ? 'Menyimpan...' : editingSocialId ? 'Simpan Perubahan' : 'Tambahkan Saluran'}</span>
+                </button>
+              </form>
+
+              {/* Daftar Saluran Media Sosial */}
+              <div className="lg:col-span-7 space-y-3">
+                {socialLinks.length === 0 && (
+                  <div className="bg-[#181615] border border-dashed border-[#302A26] rounded-2xl p-8 text-center text-sm text-[#938878]">
+                    Belum ada saluran tersimpan.
+                  </div>
+                )}
+                {socialLinks.map((item, idx) => {
+                  const meta = getPlatformMeta(item.platformKey, item.url);
+                  return (
+                    <article
+                      key={item.id}
+                      className={`bg-[#181615] border rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start justify-between transition-opacity ${
+                        item.isActive ? 'border-[#302A26]' : 'border-[#302A26]/60 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${meta.toneClass}`}>
+                          <SocialPlatformIcon
+                            platformKey={item.platformKey}
+                            url={item.url}
+                            customIconUrl={item.customIconUrl}
+                            className="w-5 h-5"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="font-bold text-sm sm:text-base text-[#EDE6D6]">{item.label}</h3>
+                            {item.badge && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#100F0E] border border-[#302A26] text-[#C2B8A7]">
+                                {item.badge}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-mono-code px-2 py-0.5 rounded-full border ${
+                                item.isActive
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                                  : 'bg-[#302A26]/50 text-[#938878] border-[#302A26]'
+                              }`}
+                            >
+                              {item.isActive ? 'Aktif' : 'Disembunyikan'}
+                            </span>
+                          </div>
+                          {item.handle && <p className="text-xs text-[#EF4444] font-medium truncate">{item.handle}</p>}
+                          {item.description && <p className="text-xs text-[#C2B8A7] line-clamp-2">{item.description}</p>}
+                          <p className="text-[11px] font-mono-code text-[#938878] truncate">
+                            {item.url} · Tombol: <span className="text-[#EDE6D6]">{item.ctaLabel || meta.defaultCta}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0 self-end sm:self-start">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveSocial(idx, -1)}
+                          title="Geser Naik"
+                          className="p-1.5 rounded-lg border border-[#302A26] hover:border-[#DC2626] text-[#C2B8A7] disabled:opacity-30"
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === socialLinks.length - 1}
+                          onClick={() => handleMoveSocial(idx, 1)}
+                          title="Geser Turun"
+                          className="p-1.5 rounded-lg border border-[#302A26] hover:border-[#DC2626] text-[#C2B8A7] disabled:opacity-30"
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSocialActive(item)}
+                          title={item.isActive ? 'Sembunyikan Saluran' : 'Tampilkan Saluran'}
+                          className={`p-1.5 rounded-lg border ${
+                            item.isActive
+                              ? 'border-[#302A26] hover:border-amber-400 text-amber-300'
+                              : 'border-emerald-500/30 hover:bg-emerald-500/15 text-emerald-400'
+                          }`}
+                        >
+                          {item.isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSocialId(item.id);
+                            setSocialForm({
+                              platformKey: item.platformKey || 'custom',
+                              label: item.label || '',
+                              handle: item.handle || '',
+                              badge: item.badge || '',
+                              description: item.description || '',
+                              url: item.url || '',
+                              ctaLabel: item.ctaLabel || '',
+                              customIconUrl: item.customIconUrl || '',
+                              isActive: item.isActive !== false,
+                            });
+                          }}
+                          title="Edit Saluran"
+                          className="p-1.5 rounded-lg border border-[#302A26] hover:border-[#DC2626] text-[#D6CEBF]"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSocial(item)}
+                          title="Hapus Saluran"
+                          className="p-1.5 rounded-lg border border-rose-500/30 hover:bg-rose-500/15 text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </main>
 
       {cropperTarget && (

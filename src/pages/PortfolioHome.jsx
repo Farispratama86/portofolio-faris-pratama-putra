@@ -50,7 +50,7 @@ import {
   getCertificateShareUrl,
   getSkillRatingLabel,
 } from '../data/portfolioData';
-import { fetchCertificates, fetchExperiences, fetchProfile, fetchProjects, fetchSkills } from '../services/api';
+import { fetchCertificates, fetchExperiences, fetchProfile, fetchProjects, fetchSkills, fetchSocialLinks } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 
 function getProjectCategoryBadge(project, tr = (s) => s) {
@@ -169,6 +169,7 @@ export default function PortfolioHome({ onNavigate }) {
   const [experiences, setExperiences] = useState(FALLBACK_EXPERIENCES);
   const [certificates, setCertificates] = useState(FALLBACK_CERTIFICATES);
   const [skills, setSkills] = useState(DEFAULT_SKILLS);
+  const [socialLinks, setSocialLinks] = useState([]);
   const [profile, setProfile] = useState(PROFILE);
   const [dataSource, setDataSource] = useState('loading');
   const [selectedProject, setSelectedProject] = useState(null);
@@ -195,18 +196,20 @@ export default function PortfolioHome({ onNavigate }) {
     let active = true;
     async function loadLiveData() {
       try {
-        const [liveProjects, liveExperiences, liveCertificates, liveSkills, liveProfile] = await Promise.all([
+        const [liveProjects, liveExperiences, liveCertificates, liveSkills, liveProfile, liveSocials] = await Promise.all([
           fetchProjects(),
           fetchExperiences(),
           fetchCertificates().catch(() => []),
           fetchSkills().catch(() => []),
           fetchProfile().catch(() => null),
+          fetchSocialLinks().catch(() => []),
         ]);
         if (!active) return;
         if (liveProjects.length > 0) setProjects(liveProjects);
         if (liveExperiences.length > 0) setExperiences(liveExperiences);
         if (liveCertificates.length > 0) setCertificates(liveCertificates);
         if (liveSkills.length > 0) setSkills(liveSkills);
+        if (liveSocials.length > 0) setSocialLinks(liveSocials);
         if (liveProfile) {
           setProfile((prev) => {
             const nextWaDisplay = formatWaDisplay(liveProfile.whatsapp) || prev.whatsappDisplay || PROFILE.whatsappDisplay;
@@ -315,8 +318,15 @@ export default function PortfolioHome({ onNavigate }) {
       if (s.groupName) batch.push(s.groupName);
     });
 
+    socialLinks.forEach((sl) => {
+      if (sl.label) batch.push(sl.label);
+      if (sl.badge) batch.push(sl.badge);
+      if (sl.description) batch.push(sl.description);
+      if (sl.ctaLabel) batch.push(sl.ctaLabel);
+    });
+
     ensureTranslations(batch);
-  }, [lang, dataSource, profile, experiences, projects, certificates, skills, ensureTranslations]);
+  }, [lang, dataSource, profile, experiences, projects, certificates, skills, socialLinks, ensureTranslations]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('light-theme', theme === 'light');
@@ -1838,7 +1848,12 @@ export default function PortfolioHome({ onNavigate }) {
         projects={projects}
         skills={skills}
       />
-      <SocialModal open={socialModalOpen} onClose={() => setSocialModalOpen(false)} profile={profile} />
+      <SocialModal
+        open={socialModalOpen}
+        onClose={() => setSocialModalOpen(false)}
+        profile={profile}
+        socialLinks={socialLinks}
+      />
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-[var(--bg-card)] text-[var(--text-primary)] text-sm font-medium shadow-xl border border-[var(--border-accent)]">

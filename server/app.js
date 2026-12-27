@@ -13,6 +13,7 @@ import profileRoutes from './routes/profile.js';
 import certificateRoutes, { findCertificateRecordByKey } from './routes/certificates.js';
 import skillRoutes from './routes/skills.js';
 import translateRoutes from './routes/translate.js';
+import socialLinkRoutes from './routes/socialLinks.js';
 
 function escapeHtmlAttr(str = '') {
   return String(str || '')
@@ -77,6 +78,7 @@ app.use('/api/profile', profileRoutes);
 app.use('/api/certificates', certificateRoutes);
 app.use('/api/skills', skillRoutes);
 app.use('/api/translate', translateRoutes);
+app.use('/api/social-links', socialLinkRoutes);
 
 // Endpoint OG preview untuk crawler media sosial / Upwork pada link sertifikat
 app.get('/api/og/certificate/:key', async (req, res) => {

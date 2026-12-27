@@ -173,6 +173,45 @@ export async function deleteSkill(id, token) {
   });
 }
 
+export async function fetchSocialLinks() {
+  const json = await request('/api/social-links');
+  return Array.isArray(json.data) ? json.data : [];
+}
+
+export async function createSocialLink(payload, token) {
+  const json = await request('/api/social-links', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  return json.data;
+}
+
+export async function updateSocialLink(id, payload, token) {
+  const json = await request(`/api/social-links/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  return json.data;
+}
+
+export async function reorderSocialLinks(ids, token) {
+  const json = await request('/api/social-links/reorder', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ ids }),
+  });
+  return Array.isArray(json.data) ? json.data : [];
+}
+
+export async function deleteSocialLink(id, token) {
+  return request(`/api/social-links/${id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
 export async function translateBatch(texts = [], targetLang = 'en', sourceLang = 'auto') {
   try {
     const json = await request('/api/translate', {
