@@ -9,21 +9,29 @@ import SocialPlatformIcon, {
 
 export { TikTokIcon };
 
-export default function SocialModal({ open, onClose, profile, socialLinks: socialLinksProp }) {
+export default function SocialModal({ open, onClose, profile, socialLinks: socialLinksProp, loaded = false }) {
   const [copied, setCopied] = useState(false);
   const { t, tr } = useLanguage();
 
   const socialLinks = useMemo(() => {
-    const source =
-      Array.isArray(socialLinksProp) && socialLinksProp.length > 0
-        ? socialLinksProp
-        : buildFallbackSocialLinks(profile);
+    const source = loaded
+      ? (Array.isArray(socialLinksProp) ? socialLinksProp : [])
+      : (Array.isArray(socialLinksProp) && socialLinksProp.length > 0
+          ? socialLinksProp
+          : buildFallbackSocialLinks(profile));
 
+    const seen = new Set();
     return source
       .filter((item) => item && item.isActive !== false && item.url)
       .slice()
-      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
-  }, [socialLinksProp, profile]);
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+      .filter((item) => {
+        const key = `${String(item.platformKey || 'custom').trim().toLowerCase()}|${String(item.url || '').trim().toLowerCase().replace(/\/+$/, '')}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [socialLinksProp, profile, loaded]);
 
   useEffect(() => {
     if (!open) return;

@@ -5,6 +5,7 @@ import { requireAdmin } from '../middleware/auth.js';
 const router = Router();
 
 let tableReady = false;
+let initPromise = null;
 
 function normalizeWaDigits(raw = '') {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -38,144 +39,174 @@ function extractHandle(url = '', fallback = '') {
   return fallback;
 }
 
-async function ensureSocialLinksTable() {
-  if (tableReady) return;
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS social_links (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      platform_key VARCHAR(40) NOT NULL DEFAULT 'custom',
-      label VARCHAR(100) NOT NULL,
-      handle VARCHAR(160) DEFAULT '',
-      badge VARCHAR(80) DEFAULT '',
-      description TEXT DEFAULT NULL,
-      url VARCHAR(500) NOT NULL,
-      cta_label VARCHAR(80) DEFAULT '',
-      custom_icon_url VARCHAR(500) DEFAULT '',
-      is_active TINYINT(1) NOT NULL DEFAULT 1,
-      sort_order INT NOT NULL DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
-  `);
+async function deduplicateSocialLinks() {
+  const [rows] = await pool.query('SELECT id, platform_key, url, sort_order FROM social_links ORDER BY id ASC');
+  const seen = new Set();
+  const duplicateIds = [];
 
-  // Cek apakah tabel masih kosong; jika ya, seed awal dari 6 saluran profil yang ada
-  const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM social_links');
-  const count = Number(countRows[0]?.cnt || 0);
-
-  if (count === 0) {
-    let profileRow = null;
-    try {
-      const [profRows] = await pool.query('SELECT * FROM profile_settings WHERE id = 1');
-      profileRow = profRows[0] || null;
-    } catch {
-      profileRow = null;
-    }
-
-    const linkedinUrl = profileRow?.linkedin_url || 'https://linkedin.com/in/faris-pratama-putra';
-    const githubUrl = profileRow?.github_url || 'https://github.com/Farispratama86';
-    const instagramUrl = profileRow?.instagram_url || 'https://instagram.com/fpratamaputra';
-    const tiktokUrl = profileRow?.tiktok_url || 'https://tiktok.com/@fpratamaputra';
-    const waDigits = normalizeWaDigits(profileRow?.whatsapp || '6281219534692');
-    const waDisplay = formatWaDisplay(profileRow?.whatsapp || '6281219534692');
-    const emailAddr = profileRow?.email || 'farispakez1209@gmail.com';
-
-    const seedItems = [
-      {
-        platform_key: 'linkedin',
-        label: 'LinkedIn',
-        handle: 'Faris Pratama Putra',
-        badge: 'Profesional',
-        description: 'Jejaring profesional, rekam jejak karier & relasi industri',
-        url: linkedinUrl,
-        cta_label: 'Buka LinkedIn',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 0,
-      },
-      {
-        platform_key: 'github',
-        label: 'GitHub',
-        handle: extractHandle(githubUrl, '@Farispratama86'),
-        badge: 'Code & Proyek',
-        description: 'Repositori kode, source code web, ML, dan proyek IoT',
-        url: githubUrl,
-        cta_label: 'Buka GitHub',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 1,
-      },
-      {
-        platform_key: 'instagram',
-        label: 'Instagram',
-        handle: extractHandle(instagramUrl, '@fpratamaputra'),
-        badge: 'Aktivitas & Media',
-        description: 'Dokumentasi kegiatan kampus, project insight & networking',
-        url: instagramUrl,
-        cta_label: 'Buka Instagram',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 2,
-      },
-      {
-        platform_key: 'tiktok',
-        label: 'TikTok',
-        handle: extractHandle(tiktokUrl, '@fpratamaputra'),
-        badge: 'Video Edukasi',
-        description: 'Short video seputar teknologi, tutorial koding & IT hardware',
-        url: tiktokUrl,
-        cta_label: 'Buka TikTok',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 3,
-      },
-      {
-        platform_key: 'whatsapp',
-        label: 'WhatsApp',
-        handle: waDisplay,
-        badge: 'Fast Response',
-        description: 'Komunikasi langsung, konsultasi cepat & koordinasi proyek',
-        url: `https://wa.me/${waDigits}`,
-        cta_label: 'Chat WhatsApp',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 4,
-      },
-      {
-        platform_key: 'email',
-        label: 'Email Resmi',
-        handle: emailAddr,
-        badge: 'Email Kontak',
-        description: 'Proposal kerja sama resmi, rekrutmen & korespondensi',
-        url: `mailto:${emailAddr}`,
-        cta_label: 'Kirim Email',
-        custom_icon_url: '',
-        is_active: 1,
-        sort_order: 5,
-      },
-    ];
-
-    for (const item of seedItems) {
-      await pool.query(
-        `INSERT INTO social_links
-         (platform_key, label, handle, badge, description, url, cta_label, custom_icon_url, is_active, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          item.platform_key,
-          item.label,
-          item.handle,
-          item.badge,
-          item.description,
-          item.url,
-          item.cta_label,
-          item.custom_icon_url,
-          item.is_active,
-          item.sort_order,
-        ]
-      );
+  for (const row of rows) {
+    const key = `${String(row.platform_key || 'custom').trim().toLowerCase()}|${String(row.url || '').trim().toLowerCase().replace(/\/+$/, '')}`;
+    if (seen.has(key)) {
+      duplicateIds.push(row.id);
+    } else {
+      seen.add(key);
     }
   }
 
-  tableReady = true;
+  if (duplicateIds.length > 0) {
+    const placeholders = duplicateIds.map(() => '?').join(',');
+    await pool.query(`DELETE FROM social_links WHERE id IN (${placeholders})`, duplicateIds);
+  }
+}
+
+async function ensureSocialLinksTable() {
+  if (tableReady) return;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS social_links (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        platform_key VARCHAR(40) NOT NULL DEFAULT 'custom',
+        label VARCHAR(100) NOT NULL,
+        handle VARCHAR(160) DEFAULT '',
+        badge VARCHAR(80) DEFAULT '',
+        description TEXT DEFAULT NULL,
+        url VARCHAR(500) NOT NULL,
+        cta_label VARCHAR(80) DEFAULT '',
+        custom_icon_url VARCHAR(500) DEFAULT '',
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Cek apakah tabel masih kosong; jika ya, seed awal dari 6 saluran profil yang ada
+    const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM social_links');
+    const count = Number(countRows[0]?.cnt || 0);
+
+    if (count === 0) {
+      let profileRow = null;
+      try {
+        const [profRows] = await pool.query('SELECT * FROM profile_settings WHERE id = 1');
+        profileRow = profRows[0] || null;
+      } catch {
+        profileRow = null;
+      }
+
+      const linkedinUrl = profileRow?.linkedin_url || 'https://linkedin.com/in/faris-pratama-putra';
+      const githubUrl = profileRow?.github_url || 'https://github.com/Farispratama86';
+      const instagramUrl = profileRow?.instagram_url || 'https://instagram.com/fpratamaputra';
+      const tiktokUrl = profileRow?.tiktok_url || 'https://tiktok.com/@fpratamaputra';
+      const waDigits = normalizeWaDigits(profileRow?.whatsapp || '6281219534692');
+      const waDisplay = formatWaDisplay(profileRow?.whatsapp || '6281219534692');
+      const emailAddr = profileRow?.email || 'farispakez1209@gmail.com';
+
+      const seedItems = [
+        {
+          platform_key: 'linkedin',
+          label: 'LinkedIn',
+          handle: 'Faris Pratama Putra',
+          badge: 'Profesional',
+          description: 'Jejaring profesional, rekam jejak karier & relasi industri',
+          url: linkedinUrl,
+          cta_label: 'Buka LinkedIn',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 0,
+        },
+        {
+          platform_key: 'github',
+          label: 'GitHub',
+          handle: extractHandle(githubUrl, '@Farispratama86'),
+          badge: 'Code & Proyek',
+          description: 'Repositori kode, source code web, ML, dan proyek IoT',
+          url: githubUrl,
+          cta_label: 'Buka GitHub',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 1,
+        },
+        {
+          platform_key: 'instagram',
+          label: 'Instagram',
+          handle: extractHandle(instagramUrl, '@fpratamaputra'),
+          badge: 'Aktivitas & Media',
+          description: 'Dokumentasi kegiatan kampus, project insight & networking',
+          url: instagramUrl,
+          cta_label: 'Buka Instagram',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 2,
+        },
+        {
+          platform_key: 'tiktok',
+          label: 'TikTok',
+          handle: extractHandle(tiktokUrl, '@fpratamaputra'),
+          badge: 'Video Edukasi',
+          description: 'Short video seputar teknologi, tutorial koding & IT hardware',
+          url: tiktokUrl,
+          cta_label: 'Buka TikTok',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 3,
+        },
+        {
+          platform_key: 'whatsapp',
+          label: 'WhatsApp',
+          handle: waDisplay,
+          badge: 'Fast Response',
+          description: 'Komunikasi langsung, konsultasi cepat & koordinasi proyek',
+          url: `https://wa.me/${waDigits}`,
+          cta_label: 'Chat WhatsApp',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 4,
+        },
+        {
+          platform_key: 'email',
+          label: 'Email Resmi',
+          handle: emailAddr,
+          badge: 'Email Kontak',
+          description: 'Proposal kerja sama resmi, rekrutmen & korespondensi',
+          url: `mailto:${emailAddr}`,
+          cta_label: 'Kirim Email',
+          custom_icon_url: '',
+          is_active: 1,
+          sort_order: 5,
+        },
+      ];
+
+      for (const item of seedItems) {
+        await pool.query(
+          `INSERT INTO social_links
+           (platform_key, label, handle, badge, description, url, cta_label, custom_icon_url, is_active, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            item.platform_key,
+            item.label,
+            item.handle,
+            item.badge,
+            item.description,
+            item.url,
+            item.cta_label,
+            item.custom_icon_url,
+            item.is_active,
+            item.sort_order,
+          ]
+        );
+      }
+    }
+
+    // Bersihkan duplikat bila sempat terjadi double-seed di cold start serverless
+    await deduplicateSocialLinks();
+    tableReady = true;
+  })().finally(() => {
+    initPromise = null;
+  });
+
+  return initPromise;
 }
 
 function normalizeSocialLink(row) {
@@ -244,6 +275,16 @@ router.post('/', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'label dan url wajib diisi.' });
     }
 
+    const platformKey = String(body.platformKey || 'custom').trim().toLowerCase().slice(0, 40);
+    // Cegah duplikasi URL + platform yang persis sama saat tambah baru
+    const [existingDup] = await pool.query(
+      'SELECT * FROM social_links WHERE LOWER(TRIM(platform_key)) = ? AND LOWER(TRIM(url)) = ? LIMIT 1',
+      [platformKey, url.toLowerCase()]
+    );
+    if (existingDup.length > 0) {
+      return res.status(409).json({ error: `Saluran "${label}" dengan URL tersebut sudah ada.` });
+    }
+
     const [maxRows] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM social_links');
     const nextOrder =
       body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))
@@ -255,7 +296,7 @@ router.post('/', requireAdmin, async (req, res) => {
        (platform_key, label, handle, badge, description, url, cta_label, custom_icon_url, is_active, sort_order)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        String(body.platformKey || 'custom').trim().toLowerCase().slice(0, 40),
+        platformKey,
         label.slice(0, 100),
         String(body.handle || '').trim().slice(0, 160),
         String(body.badge || '').trim().slice(0, 80),

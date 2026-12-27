@@ -33,6 +33,10 @@ import ProjectModal from '../components/ProjectModal';
 import CvModal from '../components/CvModal';
 import CertificateModal from '../components/CertificateModal';
 import SocialModal, { TikTokIcon } from '../components/SocialModal';
+import SocialPlatformIcon, {
+  buildFallbackSocialLinks,
+  getPlatformMeta,
+} from '../components/SocialPlatformIcon';
 import CrimeMapOverlay from '../components/CrimeMapOverlay';
 import { SectionBackdrop } from '../components/SectionDecorations';
 import {
@@ -170,6 +174,7 @@ export default function PortfolioHome({ onNavigate }) {
   const [certificates, setCertificates] = useState(FALLBACK_CERTIFICATES);
   const [skills, setSkills] = useState(DEFAULT_SKILLS);
   const [socialLinks, setSocialLinks] = useState([]);
+  const [socialLinksLoaded, setSocialLinksLoaded] = useState(false);
   const [profile, setProfile] = useState(PROFILE);
   const [dataSource, setDataSource] = useState('loading');
   const [selectedProject, setSelectedProject] = useState(null);
@@ -202,14 +207,17 @@ export default function PortfolioHome({ onNavigate }) {
           fetchCertificates().catch(() => []),
           fetchSkills().catch(() => []),
           fetchProfile().catch(() => null),
-          fetchSocialLinks().catch(() => []),
+          fetchSocialLinks().then((list) => ({ ok: true, list })).catch(() => ({ ok: false, list: [] })),
         ]);
         if (!active) return;
         if (liveProjects.length > 0) setProjects(liveProjects);
         if (liveExperiences.length > 0) setExperiences(liveExperiences);
         if (liveCertificates.length > 0) setCertificates(liveCertificates);
         if (liveSkills.length > 0) setSkills(liveSkills);
-        if (liveSocials.length > 0) setSocialLinks(liveSocials);
+        if (liveSocials.ok) {
+          setSocialLinks(liveSocials.list);
+          setSocialLinksLoaded(true);
+        }
         if (liveProfile) {
           setProfile((prev) => {
             const nextWaDisplay = formatWaDisplay(liveProfile.whatsapp) || prev.whatsappDisplay || PROFILE.whatsappDisplay;
@@ -565,6 +573,31 @@ export default function PortfolioHome({ onNavigate }) {
 
   const activeEmail = profile.email || PROFILE.email;
   const activeWaNumber = profile.whatsappNumber || PROFILE.whatsappNumber;
+
+  const activeSocialLinks = useMemo(() => {
+    const source = socialLinksLoaded ? socialLinks : buildFallbackSocialLinks(profile);
+    const seen = new Set();
+    return source
+      .filter((item) => item && item.isActive !== false && item.url)
+      .slice()
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+      .filter((item) => {
+        const key = `${String(item.platformKey || 'custom').trim().toLowerCase()}|${String(item.url || '').trim().toLowerCase().replace(/\/+$/, '')}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [socialLinksLoaded, socialLinks, profile]);
+
+  const activeSocialNamesText = useMemo(() => {
+    const names = activeSocialLinks.map((item) => {
+      const meta = getPlatformMeta(item.platformKey, item.url);
+      return tr(item.label || meta.name);
+    });
+    if (names.length === 0) return '';
+    if (names.length === 1) return names[0];
+    return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+  }, [activeSocialLinks, tr]);
 
   const copyEmail = async () => {
     try {
@@ -1526,7 +1559,11 @@ export default function PortfolioHome({ onNavigate }) {
                     </span>
                   </h3>
                   <p className="text-xs sm:text-sm text-secondary mt-0.5 text-justify">
-                    {t('contact.hubDesc')}
+                    {activeSocialNamesText
+                      ? (lang === 'en'
+                          ? `One-stop access to all active official channels: ${activeSocialNamesText}.`
+                          : `Akses satu pintu ke semua akun resmi: ${activeSocialNamesText}.`)
+                      : t('contact.hubDesc')}
                   </p>
                 </div>
               </div>
@@ -1557,130 +1594,76 @@ export default function PortfolioHome({ onNavigate }) {
                   </button>
                 </div>
 
-                {/* Email Card with Copy */}
-                <div className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
-                  <a href={`mailto:${activeEmail}`} className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg chip-tag flex items-center justify-center shrink-0">
-                      <Mail className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-mono-code text-[11px] text-secondary">{t('contact.emailLabel')}</div>
-                      <div className="text-sm font-semibold truncate text-[var(--text-primary)]">{activeEmail}</div>
-                    </div>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={copyEmail}
-                    className="px-3 py-1.5 rounded-lg font-mono-code text-xs font-semibold chip-tag shrink-0 hover:brightness-110"
-                    title={t('contact.copyTitle')}
-                  >
-                    {t('contact.copy')}
-                  </button>
-                </div>
+                {/* Daftar Saluran Dinamis dari Database (sinkron dengan Panel Arsiparis) */}
+                {activeSocialLinks.map((item) => {
+                  const meta = getPlatformMeta(item.platformKey, item.url);
+                  const isMailto = String(item.url || '').toLowerCase().startsWith('mailto:');
+                  const displayLabel = item.label ? tr(item.label) : meta.name;
+                  const displayValue =
+                    item.handle ||
+                    String(item.url || '')
+                      .replace(/^mailto:/i, '')
+                      .replace(/^https?:\/\/(www\.)?/i, '')
+                      .replace(/\/$/, '');
 
-                {/* WhatsApp Card */}
-                <a
-                  href={`https://wa.me/${activeWaNumber}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 group block"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg tone-emerald border flex items-center justify-center shrink-0">
-                      <MessageCircle className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-mono-code text-[11px] text-secondary">{t('contact.whatsappLabel')}</div>
-                      <div className="text-sm font-semibold text-[var(--text-primary)]">{profile.whatsappDisplay || PROFILE.whatsappDisplay}</div>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-secondary group-hover:text-accent transition-colors shrink-0" />
-                </a>
-
-                {/* GitHub Card */}
-                <a
-                  href={profile.githubUrl || PROFILE.githubUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 group block"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-elevated text-[var(--text-primary)] border border-subtle flex items-center justify-center shrink-0">
-                      <Github className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-mono-code text-[11px] text-secondary">{t('contact.githubLabel')}</div>
-                      <div className="text-sm font-semibold truncate text-[var(--text-primary)]">
-                        {(profile.githubUrl || PROFILE.githubUrl).replace(/^https?:\/\//, '')}
+                  if (isMailto) {
+                    const emailVal = String(item.url).replace(/^mailto:/i, '').trim() || activeEmail;
+                    return (
+                      <div key={item.id} className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                        <a href={`mailto:${emailVal}`} className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg chip-tag flex items-center justify-center shrink-0">
+                            <SocialPlatformIcon platformKey={item.platformKey} url={item.url} customIconUrl={item.customIconUrl} className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-mono-code text-[11px] text-secondary">{displayLabel}</div>
+                            <div className="text-sm font-semibold truncate text-[var(--text-primary)]">{emailVal}</div>
+                          </div>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(emailVal);
+                              showToast(t('contact.toastCopied', { email: emailVal }));
+                            } catch {
+                              showToast(t('contact.toastCopyManual', { email: emailVal }));
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg font-mono-code text-xs font-semibold chip-tag shrink-0 hover:brightness-110"
+                          title={t('contact.copyTitle')}
+                        >
+                          {t('contact.copy')}
+                        </button>
                       </div>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-secondary group-hover:text-accent transition-colors shrink-0" />
-                </a>
+                    );
+                  }
 
-                {/* LinkedIn Card */}
-                <a
-                  href={profile.linkedinUrl || (profile.socials?.find((s) => s.id === 'linkedin')?.url) || 'https://linkedin.com/in/faris-pratama-putra'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 group block"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg chip-tag flex items-center justify-center shrink-0">
-                      <Linkedin className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-mono-code text-[11px] text-secondary">{t('contact.linkedinLabel')}</div>
-                      <div className="text-sm font-semibold truncate text-[var(--text-primary)]">
-                        {(profile.linkedinUrl || (profile.socials?.find((s) => s.id === 'linkedin')?.url) || 'linkedin.com/in/faris-pratama-putra').replace(/^https?:\/\//, '')}
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="w-4 h-4 text-secondary group-hover:text-accent transition-colors shrink-0" />
-                </a>
-
-                {/* Instagram & TikTok */}
-                <div className="grid grid-cols-2 gap-3">
-                  <a
-                    href={profile.instagramUrl || (profile.socials?.find((s) => s.id === 'instagram')?.url) || 'https://instagram.com/fpratamaputra'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="surface-card rounded-xl p-3.5 flex items-center justify-between gap-2 group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-lg chip-tag flex items-center justify-center shrink-0">
-                        <Instagram className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-mono-code text-[10px] text-secondary">Instagram</div>
-                        <div className="text-xs font-semibold truncate text-[var(--text-primary)]">
-                          {(profile.instagramUrl || 'fpratamaputra').replace(/^https?:\/\/(www\.)?instagram\.com\//, '@')}
+                  return (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="surface-card rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 group block"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${meta.toneClass}`}>
+                          <SocialPlatformIcon platformKey={item.platformKey} url={item.url} customIconUrl={item.customIconUrl} className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-mono-code text-[11px] text-secondary">{displayLabel}</div>
+                          <div className="text-sm font-semibold truncate text-[var(--text-primary)]">{displayValue}</div>
                         </div>
                       </div>
-                    </div>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-secondary group-hover:text-accent shrink-0" />
-                  </a>
-
-                  <a
-                    href={profile.tiktokUrl || (profile.socials?.find((s) => s.id === 'tiktok')?.url) || 'https://tiktok.com/@fpratamaputra'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="surface-card rounded-xl p-3.5 flex items-center justify-between gap-2 group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-lg chip-tag flex items-center justify-center shrink-0">
-                        <TikTokIcon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-mono-code text-[10px] text-secondary">TikTok</div>
-                        <div className="text-xs font-semibold truncate text-[var(--text-primary)]">
-                          {(profile.tiktokUrl || 'fpratamaputra').replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/, '@')}
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-secondary group-hover:text-accent shrink-0" />
-                  </a>
-                </div>
+                      <ArrowUpRight className="w-4 h-4 text-secondary group-hover:text-accent transition-colors shrink-0" />
+                    </a>
+                  );
+                })}
+                {activeSocialLinks.length === 0 && (
+                  <div className="surface-card rounded-xl p-4 text-center text-xs text-secondary font-mono-code">
+                    Belum ada saluran kontak aktif.
+                  </div>
+                )}
               </div>
 
               {/* Kolom Kanan: Formulir Kirim Pesan Cepat */}
@@ -1791,38 +1774,21 @@ export default function PortfolioHome({ onNavigate }) {
               <Share2 className="w-3.5 h-3.5" />
               <span>{t('footer.socialMedia')}</span>
             </button>
-            <a
-              href={profile.githubUrl || PROFILE.githubUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-secondary hover:text-accent inline-flex items-center gap-1 text-xs"
-            >
-              <Github className="w-3.5 h-3.5" /> GitHub
-            </a>
-            <a
-              href={profile.linkedinUrl || 'https://linkedin.com/in/faris-pratama-putra'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-secondary hover:text-accent inline-flex items-center gap-1 text-xs"
-            >
-              <Linkedin className="w-3.5 h-3.5" /> LinkedIn
-            </a>
-            <a
-              href={profile.instagramUrl || 'https://instagram.com/fpratamaputra'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-secondary hover:text-accent inline-flex items-center gap-1 text-xs"
-            >
-              <Instagram className="w-3.5 h-3.5" /> Instagram
-            </a>
-            <a
-              href={`https://wa.me/${activeWaNumber}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-secondary hover:text-accent inline-flex items-center gap-1 text-xs"
-            >
-              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
-            </a>
+            {activeSocialLinks.slice(0, 5).map((item) => {
+              const isMailto = String(item.url || '').toLowerCase().startsWith('mailto:');
+              return (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target={isMailto ? undefined : '_blank'}
+                  rel={isMailto ? undefined : 'noopener noreferrer'}
+                  className="text-secondary hover:text-accent inline-flex items-center gap-1 text-xs"
+                >
+                  <SocialPlatformIcon platformKey={item.platformKey} url={item.url} customIconUrl={item.customIconUrl} className="w-3.5 h-3.5" />
+                  <span>{tr(item.label || getPlatformMeta(item.platformKey, item.url).name)}</span>
+                </a>
+              );
+            })}
             <button
               type="button"
               onClick={() => onNavigate('/admin')}
@@ -1853,6 +1819,7 @@ export default function PortfolioHome({ onNavigate }) {
         onClose={() => setSocialModalOpen(false)}
         profile={profile}
         socialLinks={socialLinks}
+        loaded={socialLinksLoaded}
       />
 
       {toast && (
